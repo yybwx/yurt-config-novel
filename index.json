@@ -42,5 +42,27 @@
     "fileName": "shuku69.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/shuku69.js",
     "capabilities": ["discover", "categories"]
+  },
+  {
+    "name": "カクヨム（日文）",
+    "key": "kakuyomu",
+    "type": "novel",
+    "apiVersion": 1,
+    "version": "1.0.0",
+    "minAppVersion": "1.6.3",
+    "fileName": "kakuyomu.js",
+    "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/kakuyomu.js",
+    "capabilities": ["discover", "categories", "comments", "commentReplies"]
+  },
+  {
+    "name": "小説家になろう（日文）",
+    "key": "syosetu",
+    "type": "novel",
+    "apiVersion": 1,
+    "version": "1.0.0",
+    "minAppVersion": "1.6.3",
+    "fileName": "syosetu.js",
+    "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/syosetu.js",
+    "capabilities": ["discover", "categories", "comments", "commentReplies"]
   }
 ]
