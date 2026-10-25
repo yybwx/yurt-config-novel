@@ -20,6 +20,9 @@ https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/index.json
 | 拷贝轻小说 | copy_novel.js | 搜索、详情、按卷目录/阅读/下载、正文与插图、热门/更新/新书、分类、评论与回复 |
 | 52书库 | shuku52.js | 搜索、详情、全书目录/阅读/下载、正文、热门/最新、分类 |
 | 69书楼 | shuku69.js | 搜索、详情、分章目录/阅读/下载、正文、推荐/最新、分类 |
+| 同人小说网 | axmnyy.js | 搜索、详情、分章目录/阅读/下载、正文（加密解码）、排行/最新、分类 |
+| 千千小说网 | qianqian.js | 搜索、详情、分章目录/阅读/下载、正文、排行/最新、分类 |
+| 男友小说 | nanyou.js | 搜索、详情、整页目录/阅读/下载、正文、排行/最新、分类 |
 | カクヨム（日文） | kakuyomu.js | 日文搜索、网址定位、分组目录、正文/插图、百合发现/分类、章节评论/书评与作者回复 |
 | 小説家になろう（日文） | syosetu.js | 日文搜索、网址定位、分组目录/短篇、正文/插图、百合发现/分类、感想/书评与作者回复 |
 
@@ -42,6 +45,18 @@ https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/copy_novel.js
 ### 69书楼
 
 69书楼(`shuku69`)是中文网络小说镜像站，按章列目录、阅读和下载，支持搜索、书籍详情、推荐/最新/更新栏目和分类浏览，可匿名访问。站点搜索与作者页共用一个模糊匹配入口，结果会混入站内推荐且只有一页。正文以 base64 段落下发，源解码为纯文字段落，没有插图。单源 Raw 地址为 `https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/shuku69.js`，最低客户端版本 1.6.3。该站部分书籍存在源站缺失的章节，目录如实反映站点数据。
+
+### 同人小说网、千千小说网与男友小说
+
+三个中文镜像站均可匿名访问，按章列目录、阅读和下载，支持搜索、书籍详情、排行/最新栏目和分类浏览。单源 Raw 地址：
+
+```text
+https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/axmnyy.js
+https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/qianqian.js
+https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/nanyou.js
+```
+
+同人小说网(`axmnyy`)收录主流网文原作与同人作品，页面正文经 AES 加密下发，源在本地解码为纯文字段落，不需要执行站点脚本；站点浏览列表没有翻页，发现栏目各只有一页，找书以搜索为主。千千小说网(`qianqian`)与男友小说(`nanyou`)正文为普通网页文字；男友小说整站为 GBK 编码，搜索关键词按站点要求转码提交。三个站的搜索结果都只有一页；千千小说网的“下一页”按钮在章节末页会指向下一章，源按链接地址区分续页与换章。各站均无插图和账户体系，内容收录与删改以站点为准。
 
 ### 日文原文源
 

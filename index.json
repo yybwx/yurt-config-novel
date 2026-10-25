@@ -64,5 +64,38 @@
     "fileName": "syosetu.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/syosetu.js",
     "capabilities": ["discover", "categories", "comments", "commentReplies"]
+  },
+  {
+    "name": "同人小说网",
+    "key": "axmnyy",
+    "type": "novel",
+    "apiVersion": 1,
+    "version": "1.0.0",
+    "minAppVersion": "1.6.3",
+    "fileName": "axmnyy.js",
+    "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/axmnyy.js",
+    "capabilities": ["discover", "categories"]
+  },
+  {
+    "name": "千千小说网",
+    "key": "qianqian",
+    "type": "novel",
+    "apiVersion": 1,
+    "version": "1.0.0",
+    "minAppVersion": "1.6.3",
+    "fileName": "qianqian.js",
+    "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/qianqian.js",
+    "capabilities": ["discover", "categories"]
+  },
+  {
+    "name": "男友小说",
+    "key": "nanyou",
+    "type": "novel",
+    "apiVersion": 1,
+    "version": "1.0.0",
+    "minAppVersion": "1.6.3",
+    "fileName": "nanyou.js",
+    "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/nanyou.js",
+    "capabilities": ["discover", "categories"]
   }
 ]
