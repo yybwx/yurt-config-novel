@@ -97,5 +97,27 @@
     "fileName": "nanyou.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/nanyou.js",
     "capabilities": ["discover", "categories"]
+  },
+  {
+    "name": "顶点小说网",
+    "key": "ctxs",
+    "type": "novel",
+    "apiVersion": 1,
+    "version": "1.0.0",
+    "minAppVersion": "1.6.3",
+    "fileName": "ctxs.js",
+    "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/ctxs.js",
+    "capabilities": ["discover", "categories"]
+  },
+  {
+    "name": "幻梦轻小说",
+    "key": "huanmeng",
+    "type": "novel",
+    "apiVersion": 1,
+    "version": "1.0.0",
+    "minAppVersion": "1.6.3",
+    "fileName": "huanmeng.js",
+    "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/huanmeng.js",
+    "capabilities": ["discover", "categories"]
   }
 ]
