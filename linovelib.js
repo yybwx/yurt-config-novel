@@ -2,7 +2,7 @@ class LinovelibNovelSource extends NovelSource {
     name = '哔哩轻小说';
     key = 'linovelib';
     apiVersion = 1;
-    version = '1.0.1';
+    version = '1.0.2';
     minAppVersion = '1.6.3';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/linovelib.js';
     capabilities = ['discover', 'categories'];
@@ -90,6 +90,14 @@ class LinovelibNovelSource extends NovelSource {
 
     async page(method, url, headers, data) {
         const response = await this.request(method, url, headers, data);
+        // dart:io leaves a POST 302 to the caller. Follow the site's search
+        // redirect with GET after Yurt has saved any cookies from the response.
+        if (method === 'POST' && url === this.base + '/S6/' &&
+            [301, 302, 303].includes(response.status)) {
+            const path = this.sitePath(response.headers?.location || response.headers?.Location);
+            if (!path) throw new Error('哔哩轻小说返回了无法打开的搜索跳转');
+            return this.fetch('GET', this.base + path, null, url);
+        }
         if (response.status === 429) throw new Error('哔哩轻小说请求过于频繁，被暂时限流，请稍后重试');
         if (response.status !== 200) throw new Error('HTTP ' + response.status + '：哔哩轻小说请求失败 ' + url);
         const body = response.body;
@@ -110,6 +118,14 @@ class LinovelibNovelSource extends NovelSource {
         if ((value || '').startsWith('//')) return 'https:' + value;
         if ((value || '').startsWith('/')) return this.base + value;
         return '';
+    }
+
+    sitePath(value) {
+        const href = (value || '').trim();
+        if (/[\\\s]/.test(href)) return '';
+        if (href.startsWith('?')) return '/S6/' + href;
+        const path = href.replace(/^(?:https?:)?\/\/www\.linovelib\.com(?=\/)/i, '');
+        return /^\/(?!\/)/.test(path) ? path : '';
     }
 
     // Lazy images keep the real address in data-* attributes; src is a placeholder.
@@ -144,29 +160,61 @@ class LinovelibNovelSource extends NovelSource {
         const markup = state
             ? await this.fetch('GET', this.base + state.u, null, this.base + '/')
             : await this.fetch('POST', this.base + '/S6/', form, this.base + '/');
-        // The verification form also accepts a GET with the same search term.
-        if (/name="search_challenge"|<title>\s*搜索验证\s*<\/title>/.test(markup)) {
+        const result = this.readSearchPage(q, markup);
+        if (result?.requiresVerification) {
             throw new Error('哔哩轻小说搜索需要图片验证码，请在打开的网页中完成验证后返回重试。 浏览器验证：'
                 + this.base + '/S6/?' + form);
         }
+        if (!result) throw new Error('哔哩轻小说搜索结果结构已变化');
+        return result;
+    }
+
+    // The browser has already submitted the verification form. Reuse the
+    // loaded result so returning to search does not submit the keyword again.
+    parseVerifiedSearch(keyword, url, markup) {
+        const path = this.sitePath(url);
+        if (!path || this.degraded(markup)) return null;
+        const q = keyword.trim();
+        const term = path.match(/[?&]searchkey=([^&#]*)/i);
+        if (term && decodeURIComponent(term[1].replace(/\+/g, ' ')).trim() !== q) return null;
+        const result = this.readSearchPage(q, markup);
+        return result && !result.requiresVerification ? result : null;
+    }
+
+    readSearchPage(q, markup) {
         const doc = new HtmlDocument(markup);
         try {
-            const items = doc.querySelectorAll('.search-result-list');
-            // An empty result keeps the search layout; anything else is an
-            // unknown page and must not pass for "no matches".
-            if (!items.length) {
-                if (!doc.querySelector('.search-main, .search-tips, .search_d_pagesize')) {
-                    throw new Error('哔哩轻小说搜索结果结构已变化');
-                }
-                return {books: [], nextCursor: null, notice: '没有找到相关小说。'};
+            const title = doc.querySelector('title')?.text || '';
+            const tips = doc.querySelector('.search-tips')?.text.replace(/\s+/g, ' ').trim() || '';
+            const home = /^(?:哔哩轻小说|嗶哩輕小說)_/.test(title) &&
+                doc.querySelector('form[action$="/S6/"]');
+            if (home || /搜索验证|搜尋驗證/.test(title) ||
+                doc.querySelector('input[name="search_challenge"], input[name="search_code"]') ||
+                /为您推荐最新好看的小说|為您推薦最新好看的小說/.test(tips)) {
+                return {requiresVerification: true};
             }
+            const detail = this.parseNovelInfo(doc);
+            if (detail) return {books: [detail], nextCursor: null};
+
+            const search = doc.querySelector('.search-main');
+            const noMatches = /(?:[沒没]有|未)(?:搜[索尋寻]?到|找到|查到)|(?:[沒没]有|[無无])(?:搜[索尋寻])?[結结]果/;
+            const zeroMatches = /(?:^|\D)0\s*(?:[個个本部條条]|[結结]果)/;
+            const isEmpty = text => noMatches.test(text) || zeroMatches.test(text);
+            const empty = {books: [], nextCursor: null, notice: '没有找到相关小说。'};
+            if (search && isEmpty(tips)) return empty;
+            const list = search || doc;
+            const cards = list.querySelectorAll('.search-result-list');
+            const items = cards.length ? cards : list.querySelectorAll('.se-result-infos');
             const books = [], seen = new Set();
             // The titled link wins; cover and button links repeat the same id.
             const pick = links => {
                 for (const a of links) {
                     const text = a.text.replace(/\s+/g, ' ').trim();
-                    const match = (a.attributes.href || '').match(/^\/novel\/(\d{1,8})(?:\.html|\/catalog)$/);
-                    if (match && text && !/^(查看目录|书籍详情|加入书架|立即阅读)$/.test(text)) return [a, match[1]];
+                    const match = this.sitePath(a.attributes.href)
+                        .match(/^\/novel\/(\d{1,8})(?:\.html|\/catalog)(?:[?#].*)?$/);
+                    if (match && text && !/^(查看目[錄录]|[書书]籍[詳详]情|加入[書书]架|立即[閱阅][讀读])$/.test(text)) {
+                        return [a, match[1]];
+                    }
                 }
                 return null;
             };
@@ -188,15 +236,17 @@ class LinovelibNovelSource extends NovelSource {
                     cover: this.firstImage(cover || item),
                     description: intro ? intro.text.trim() : '', url: this.bookUrl(bid)});
             }
+            if (!books.length) {
+                return search && !tips && isEmpty(search.text) ? empty : null;
+            }
             let next = null;
             for (const a of doc.querySelectorAll('.search_d_pagesize a')) {
-                let href = (a.attributes.href || '').replace(/&amp;/g, '&').trim();
                 if (!(a.classNames || []).some(name => name.indexOf('search_d_next') === 0)) continue;
-                if (href.startsWith('?')) href = '/S6/' + href;
-                if (/^\/S6\//.test(href)) next = JSON.stringify({q, u: href});
+                const path = this.sitePath((a.attributes.href || '').replace(/&amp;/g, '&'));
+                if (/^\/S6\//.test(path)) next = JSON.stringify({q, u: path});
             }
             return {books, nextCursor: next,
-                notice: books.length ? '支持粘贴原书网址或 id:编号 直接打开。' : '没有找到相关小说。'};
+                notice: '支持粘贴原书网址或 id:编号 直接打开。'};
         } finally { doc.dispose(); }
     }
 
@@ -205,25 +255,32 @@ class LinovelibNovelSource extends NovelSource {
         const markup = await this.fetch('GET', this.bookUrl(id));
         const doc = new HtmlDocument(markup);
         try {
-            // Book facts ship as og:novel meta tags; a live page always has them.
-            const meta = {};
-            for (const tag of doc.querySelectorAll('meta')) {
-                const key = tag.attributes.property || tag.attributes.name || '';
-                if (key.indexOf('og:') === 0 || key === 'id' || key === 'update') {
-                    meta[key] = (tag.attributes.content || '').trim();
-                }
-            }
-            const title = meta['og:novel:book_name'];
-            if (!title || (meta.id && meta.id !== id)) throw new Error('哔哩轻小说详情页未返回书籍信息');
-            const parts = [meta['og:description'] || ''];
-            const alias = doc.querySelector('.backupname .bkname-body');
-            if (alias && alias.text.trim()) parts.push('别名：' + alias.text.trim());
-            if (meta['og:novel:tags']) parts.push('标签：' + meta['og:novel:tags']);
-            return {id, title, author: meta['og:novel:author'] || '',
-                status: meta['og:novel:status'] || '', cover: meta['og:image'] || '',
-                description: parts.filter(part => part.trim()).join('\n'),
-                updated: meta.update ? meta.update.substring(0, 10) : '', url: this.bookUrl(id)};
+            const book = this.parseNovelInfo(doc, id);
+            if (!book) throw new Error('哔哩轻小说详情页未返回书籍信息');
+            return book;
         } finally { doc.dispose(); }
+    }
+
+    parseNovelInfo(doc, id) {
+        const meta = {};
+        for (const tag of doc.querySelectorAll('meta')) {
+            const key = tag.attributes.property || tag.attributes.name || '';
+            if (key.indexOf('og:') === 0 || key === 'id' || key === 'update' || key === 'url') {
+                meta[key] = (tag.attributes.content || '').trim();
+            }
+        }
+        const bookId = id || meta.id;
+        const title = meta['og:novel:book_name'];
+        if (!title || !this.validId(bookId) || (meta.id && meta.id !== bookId)) return null;
+        if (!id && this.sitePath(meta.url || meta['og:url']) !== '/novel/' + bookId + '.html') return null;
+        const parts = [meta['og:description'] || ''];
+        const alias = doc.querySelector('.backupname .bkname-body');
+        if (alias && alias.text.trim()) parts.push('别名：' + alias.text.trim());
+        if (meta['og:novel:tags']) parts.push('标签：' + meta['og:novel:tags']);
+        return {id: bookId, title, author: meta['og:novel:author'] || '',
+            status: meta['og:novel:status'] || '', cover: meta['og:image'] || '',
+            description: parts.filter(part => part.trim()).join('\n'),
+            updated: meta.update ? meta.update.substring(0, 10) : '', url: this.bookUrl(bookId)};
     }
 
     // The catalog gives volume order and the number of rows expected in each

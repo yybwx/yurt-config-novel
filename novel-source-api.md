@@ -71,6 +71,7 @@ return {
 - `discover(kind, cursor)`：返回与搜索相同的结果结构。约定 `popular/latest/new`；分类为 `category:<id>`。
 - `categories()`：返回 `[{id: '1', title: '分类名称'}]`。
 - `imageHeaders(url)`：返回请求头对象，可设置 Referer 等。
+- `parseVerifiedSearch(keyword, url, html)` 可解析应用内浏览器加载的同源页面。确认是原关键词的搜索结果时，返回与 `search` 相同的结果结构。验证码页、首页推荐和无法识别的页面返回 `null`。客户端可在保存验证状态后直接显示结果。
 - `loadComments(novelId, cursor)`：声明 `comments` 后必须实现，返回主评论页。
 - `loadCommentReplies(novelId, commentId, cursor)`：声明 `commentReplies` 后必须实现，且同时声明 `comments`，返回指定主评论的回复页。
 - `Network.fetchBytes(method, url, headers, data)`：返回 `{status, headers, body, error}`，正文编码使用 `Convert.decodeGbk/decodeUtf8` 等显式转换。
