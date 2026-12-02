@@ -1,0 +1,437 @@
+class LinovelibNovelSource extends NovelSource {
+    name = '哔哩轻小说';
+    key = 'linovelib';
+    apiVersion = 1;
+    version = '1.0.0';
+    minAppVersion = '1.6.3';
+    url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/linovelib.js';
+    capabilities = ['discover', 'categories'];
+    base = 'https://www.linovelib.com';
+    // The PC /wenku/ lists answer anonymous clients with a Cloudflare challenge;
+    // the site's own mobile domain serves the same imprint lists openly.
+    mobile = 'https://www.bilinovel.net';
+    imprints = {
+        dengekibunko: '电击文库', fujimibunko: '富士见文库', kadokawabunko: '角川文库',
+        emuefubunkojei: 'MF文库J', famitsubunko: 'Fami通文库', gagraphicbunko: 'GA文库',
+        hobbyjapanbunko: 'HJ文库', ichijinsha: '一迅社', shueisha: '集英社',
+        shogakukan: '小学馆', kodansha: '讲谈社', teenagebunko: '少女文库',
+        other: '其他文库', chineselightnovel: '华文轻小说', koreanlightnovel: '韩国轻小说',
+        weblightnovel: 'Web轻小说'};
+    // Volume categories used by the site's own 台版/网译/短篇 filter.
+    volumeKinds = {'1': '台版', '2': '网译', '4': '短篇'};
+    ranks = {popular: ['monthvisit', '月点击榜'], latest: ['lastupdate', '最近更新'],
+        new: ['postdate', '最新入库']};
+    interval = 1500;
+    retryWaits = [8000, 10000, 10000];
+    _queue = {};
+    _readyAt = {};
+
+    validId(id) { return typeof id === 'string' && /^[0-9]{1,8}$/.test(id); }
+
+    bookUrl(id) { return this.base + '/novel/' + id + '.html'; }
+
+    catalogUrl(id) { return this.base + '/novel/' + id + '/catalog'; }
+
+    chapterUrl(id, cid, page) {
+        return this.base + '/novel/' + id + '/' + cid + (page > 1 ? '_' + page : '') + '.html';
+    }
+
+    percentEncode(value) {
+        return Array.from(new Uint8Array(Convert.encodeUtf8(value)))
+            .map(b => '%' + b.toString(16).padStart(2, '0').toUpperCase()).join('');
+    }
+
+    sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+
+    // Requests to one host run one at a time with a gap between them; the site
+    // answers bursts with short HTTP 429 blocks. The gap is awaited before the
+    // next request rather than after the last one, so an idle source keeps no
+    // pending timer.
+    request(method, url, headers, data) {
+        const host = (url.match(/^https?:\/\/([^/?#]+)/) || [])[1] || url;
+        const send = async () => {
+            const wait = (this._readyAt[host] || 0) - Date.now();
+            if (wait > 0) await this.sleep(wait);
+            const started = Date.now(), waits = this.retryWaits;
+            for (let attempt = 0; ; attempt++) {
+                const response = await Network.fetchBytes(method, url, headers, data);
+                this._readyAt[host] = Date.now() + this.interval;
+                // One source call may last 60 s; stop waiting before the budget runs out.
+                if (response.status !== 429 || attempt >= waits.length ||
+                    Date.now() - started + waits[attempt] > 35000) return response;
+                await this.sleep(waits[attempt]);
+            }
+        };
+        const previous = this._queue[host] || Promise.resolve();
+        const result = previous.then(send, send);
+        this._queue[host] = result.then(() => undefined, () => undefined);
+        return result;
+    }
+
+    // Requests without a browser-like Accept-Language get a shortened page that
+    // ends in the site's "內容加載失敗" notice. Chapter pages may carry it and are
+    // then reported as incomplete; any other page must fail instead of passing
+    // for complete data.
+    async fetch(method, url, data, referer, partial) {
+        // Pages refer to themselves unless a reading path is given.
+        const origin = (url.match(/^https?:\/\/[^/]+/) || [''])[0];
+        const headers = {Referer: referer || origin + '/',
+            Accept: 'text/html,application/xhtml+xml',
+            'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8', 'http_client': 'dart:io'};
+        if (data != null) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+        const markup = await this.page(method, url, headers, data);
+        if (!partial && this.degraded(markup)) {
+            throw new Error('哔哩轻小说返回了不完整的页面，请稍后重试 ' + url);
+        }
+        return markup;
+    }
+
+    degraded(markup) { return /內容加載失敗|内容加载失败/.test(markup); }
+
+    async page(method, url, headers, data) {
+        const response = await this.request(method, url, headers, data);
+        if (response.status === 429) throw new Error('哔哩轻小说请求过于频繁，被暂时限流，请稍后重试');
+        if (response.status !== 200) throw new Error('HTTP ' + response.status + '：哔哩轻小说请求失败 ' + url);
+        const body = response.body;
+        if (body && (body.byteLength || body.length) > 8 * 1024 * 1024) throw new Error('哔哩轻小说页面过大');
+        const markup = Convert.decodeUtf8(body);
+        if (!markup) throw new Error('哔哩轻小说页面为空');
+        if (/Sorry, you have been blocked|Attention Required/i.test(markup)) {
+            throw new Error('哔哩轻小说拒绝访问，当前网络已被站点阻止 ' + url);
+        }
+        if (/Just a moment|cf-chl-|window\._cf_chl_opt/i.test(markup)) {
+            throw new Error('哔哩轻小说要求浏览器验证 浏览器验证：' + url);
+        }
+        return markup;
+    }
+
+    absolute(value) {
+        if (/^https?:\/\//i.test(value || '')) return value;
+        if ((value || '').startsWith('//')) return 'https:' + value;
+        if ((value || '').startsWith('/')) return this.base + value;
+        return '';
+    }
+
+    // Lazy images keep the real address in data-* attributes; src is a placeholder.
+    firstImage(root) {
+        for (const img of root.querySelectorAll('img')) {
+            const attrs = img.attributes;
+            const url = this.absolute(attrs['data-src'] || attrs['data-original'] || attrs.src);
+            if (url && !/book-cover-no|sloading|loading\.(?:gif|png)/i.test(url)) return url;
+        }
+        return '';
+    }
+
+    // A pasted book address (or id:123) opens that book instead of searching.
+    locate(value) {
+        const url = value.match(/^https?:\/\/(?:[\w-]+\.)*(?:linovelib\.com|bilinovel\.(?:com|net))\/novel\/(\d{1,8})(?:\.html|\/catalog|\/vol_\d+\.html|\/\d+(?:_\d+)?\.html)?\/?(?:[?#].*)?$/i);
+        if (url) return url[1];
+        const short = value.match(/^(?:id:|#)(\d{1,8})$/i);
+        return short ? short[1] : '';
+    }
+
+    async search(keyword, cursor) {
+        const q = keyword.trim();
+        if (!q) throw new Error('请输入书名、作者或哔哩轻小说网址');
+        const direct = this.locate(q);
+        if (direct) {
+            if (cursor != null) throw new Error('网址定位只有一页');
+            return {books: [await this.loadNovelInfo(direct)], nextCursor: null};
+        }
+        const state = cursor == null ? null : JSON.parse(cursor);
+        if (state && (state.q !== q || !/^\/S6\//.test(state.u || ''))) throw new Error('无效搜索续页');
+        const markup = state
+            ? await this.fetch('GET', this.base + state.u, null, this.base + '/')
+            : await this.fetch('POST', this.base + '/S6/', 'searchkey=' + this.percentEncode(q), this.base + '/');
+        // Search sits behind a 4-character image captcha; passing it once in the
+        // app browser stores a cookie that frees search for 30 minutes.
+        if (/name="search_challenge"|<title>\s*搜索验证\s*<\/title>/.test(markup)) {
+            throw new Error('哔哩轻小说搜索需要图片验证码：请在打开的网页里搜索一次并输入验证码，30 分钟内免验证。 浏览器验证：'
+                + this.base + '/');
+        }
+        const doc = new HtmlDocument(markup);
+        try {
+            const items = doc.querySelectorAll('.search-result-list');
+            // An empty result keeps the search layout; anything else is an
+            // unknown page and must not pass for "no matches".
+            if (!items.length) {
+                if (!doc.querySelector('.search-main, .search-tips, .search_d_pagesize')) {
+                    throw new Error('哔哩轻小说搜索结果结构已变化');
+                }
+                return {books: [], nextCursor: null, notice: '没有找到相关小说。'};
+            }
+            const books = [], seen = new Set();
+            // The titled link wins; cover and button links repeat the same id.
+            const pick = links => {
+                for (const a of links) {
+                    const text = a.text.replace(/\s+/g, ' ').trim();
+                    const match = (a.attributes.href || '').match(/^\/novel\/(\d{1,8})(?:\.html|\/catalog)$/);
+                    if (match && text && !/^(查看目录|书籍详情|加入书架|立即阅读)$/.test(text)) return [a, match[1]];
+                }
+                return null;
+            };
+            for (const item of items) {
+                const found = pick(item.querySelectorAll('.tit a')) || pick(item.querySelectorAll('a'));
+                if (!found || seen.has(found[1])) continue;
+                const link = found[0], bid = found[1];
+                seen.add(bid);
+                let author = '', status = '';
+                for (const a of item.querySelectorAll('.bookinfo a')) {
+                    if ((a.attributes.href || '').indexOf('/authorarticle/') >= 0) author = a.text.trim();
+                }
+                for (const span of item.querySelectorAll('.bookinfo span')) {
+                    if (/^(连载|完结|完本|停更)/.test(span.text.trim())) status = span.text.trim();
+                }
+                const intro = item.querySelector('p');
+                const cover = item.querySelector('.se-result-book');
+                books.push({id: bid, title: link.text.replace(/\s+/g, ' ').trim(), author, status,
+                    cover: this.firstImage(cover || item),
+                    description: intro ? intro.text.trim() : '', url: this.bookUrl(bid)});
+            }
+            let next = null;
+            for (const a of doc.querySelectorAll('.search_d_pagesize a')) {
+                let href = (a.attributes.href || '').replace(/&amp;/g, '&').trim();
+                if (!(a.classNames || []).some(name => name.indexOf('search_d_next') === 0)) continue;
+                if (href.startsWith('?')) href = '/S6/' + href;
+                if (/^\/S6\//.test(href)) next = JSON.stringify({q, u: href});
+            }
+            return {books, nextCursor: next,
+                notice: books.length ? '支持粘贴原书网址或 id:编号 直接打开。' : '没有找到相关小说。'};
+        } finally { doc.dispose(); }
+    }
+
+    async loadNovelInfo(id) {
+        if (!this.validId(id)) throw new Error('无效小说 ID');
+        const markup = await this.fetch('GET', this.bookUrl(id));
+        const doc = new HtmlDocument(markup);
+        try {
+            // Book facts ship as og:novel meta tags; a live page always has them.
+            const meta = {};
+            for (const tag of doc.querySelectorAll('meta')) {
+                const key = tag.attributes.property || tag.attributes.name || '';
+                if (key.indexOf('og:') === 0 || key === 'id' || key === 'update') {
+                    meta[key] = (tag.attributes.content || '').trim();
+                }
+            }
+            const title = meta['og:novel:book_name'];
+            if (!title || (meta.id && meta.id !== id)) throw new Error('哔哩轻小说详情页未返回书籍信息');
+            const parts = [meta['og:description'] || ''];
+            const alias = doc.querySelector('.backupname .bkname-body');
+            if (alias && alias.text.trim()) parts.push('别名：' + alias.text.trim());
+            if (meta['og:novel:tags']) parts.push('标签：' + meta['og:novel:tags']);
+            return {id, title, author: meta['og:novel:author'] || '',
+                status: meta['og:novel:status'] || '', cover: meta['og:image'] || '',
+                description: parts.filter(part => part.trim()).join('\n'),
+                updated: meta.update ? meta.update.substring(0, 10) : '', url: this.bookUrl(id)};
+        } finally { doc.dispose(); }
+    }
+
+    // The whole catalog sits in one #volume-list in reading order; chapter ids
+    // are not monotonic. Entries the site left without an address (unpublished
+    // chapters) have no id to read and are skipped.
+    async loadCatalog(id, cursor) {
+        if (!this.validId(id) || cursor != null) throw new Error('无效目录请求');
+        const markup = await this.fetch('GET', this.catalogUrl(id), null, this.bookUrl(id));
+        const doc = new HtmlDocument(markup);
+        const chapters = [], seen = new Set();
+        try {
+            const list = doc.getElementById('volume-list');
+            if (!list) throw new Error('哔哩轻小说目录结构已变化');
+            const pattern = new RegExp('^(?:https?://www\\.linovelib\\.com)?/novel/' + id + '/(\\d+)\\.html$');
+            for (const volume of list.children) {
+                if (!(volume.classNames || []).includes('volume')) continue;
+                const heading = volume.querySelector('h2');
+                const kind = this.volumeKinds[volume.attributes['data-category']];
+                let label = heading ? heading.text.replace(/\s+/g, ' ').trim() : '';
+                if (kind) label += '（' + kind + '）';
+                for (const link of volume.querySelectorAll('ul.chapter-list a')) {
+                    const match = (link.attributes.href || '').match(pattern);
+                    const title = link.text.replace(/\s+/g, ' ').trim();
+                    if (!match || !title || seen.has(match[1])) continue;
+                    seen.add(match[1]);
+                    chapters.push({id: match[1], title, volume: label, url: this.chapterUrl(id, match[1], 1)});
+                }
+            }
+        } finally { doc.dispose(); }
+        if (!chapters.length) throw new Error('目录未返回章节，不能标为完整');
+        return {chapters, nextCursor: null, complete: true};
+    }
+
+    // Read inert markup only. Ruby annotations stay out of the text; the ad
+    // block and the "show more images" hint are not story content.
+    collect(root, cid, page, out) {
+        const skipped = ['rt', 'rp', 'script', 'style', 'noscript', 'ins'];
+        const splitting = /^(p|div|center|h[1-6]|li|tr|td|th|blockquote|table|ul|ol|hr|section|article)$/;
+        let text = '';
+        const flush = () => {
+            let value = text.replace(/[\u200b-\u200d\u2060\ufeff]/g, '')
+                // A shortened page ends mid-sentence with the site's own notice.
+                .replace(/…*[（(]\s*內容加載失敗[^）)]*[）)]\s*$/, '')
+                .replace(/\s+/g, ' ').trim();
+            text = '';
+            while (value) {
+                let end = Math.min(value.length, 8192);
+                if (end < value.length && /[\uD800-\uDBFF]/.test(value[end - 1])) end--;
+                out.blocks.push({id: cid + ':' + page + ':' + out.blocks.length, type: 'text',
+                    text: value.substring(0, end)});
+                value = value.substring(end);
+            }
+        };
+        const walk = element => {
+            const name = element.localName;
+            if (skipped.includes(name)) return;
+            if (name === 'div' && (element.classNames || []).includes('dag')) return;
+            if (name === 'center' && element.id === 'show-more-images') return;
+            if (name === 'br') { flush(); return; }
+            if (name === 'img') {
+                flush();
+                const attrs = element.attributes;
+                const url = this.absolute(attrs['data-src'] || attrs['data-original'] || attrs.src);
+                if (url && !/book-cover-no|sloading|loading\.(?:gif|png)/i.test(url)) {
+                    out.blocks.push({id: cid + ':' + page + ':' + out.blocks.length, type: 'image', url});
+                } else out.missing = true;
+                return;
+            }
+            const block = splitting.test(name);
+            if (block) flush();
+            for (const node of element.nodes) {
+                if (node.type === 'text') text += node.text;
+                else if (node.type === 'element') walk(node.toElement());
+            }
+            if (block) flush();
+            if (out.blocks.length > 40000) throw new Error('章节内容过多');
+        };
+        walk(root); flush();
+    }
+
+    // Long chapters continue at {cid}_{n}.html; the "下一页" link leads to the
+    // next chapter once the current one is done. Past-the-end addresses answer
+    // 200 with an empty shell, so only that link decides.
+    async loadChapter(id, cid, cursor) {
+        if (!this.validId(id) || !this.validId(cid)) throw new Error('无效章节地址');
+        const state = cursor == null ? {id, cid, page: 1} : JSON.parse(cursor);
+        if (state.id !== id || state.cid !== cid || !Number.isSafeInteger(state.page) ||
+            state.page < (cursor == null ? 1 : 2) || state.page > 500) throw new Error('无效正文续页');
+        const page = state.page, url = this.chapterUrl(id, cid, page);
+        let markup = await this.fetch('GET', url, null, this.catalogUrl(id), true);
+        // The shortened variant is not worth keeping while a fresh request may
+        // still return the whole page.
+        if (this.degraded(markup)) markup = await this.fetch('GET', url, null, this.catalogUrl(id), true);
+        const shortened = this.degraded(markup);
+        const params = markup.match(/ReadParams=\{[^}]*\}/);
+        const field = name => {
+            const match = params && params[0].match(new RegExp('\\b' + name + ":'([^']*)'"));
+            return match ? match[1] : '';
+        };
+        if (!params || field('articleid') !== id || field('chapterid') !== cid || field('page') !== String(page)) {
+            throw new Error('哔哩轻小说章节身份不匹配 ' + url);
+        }
+        const doc = new HtmlDocument(markup);
+        const out = {blocks: [], missing: false};
+        let next = null;
+        try {
+            const content = doc.getElementById('TextContent');
+            if (!content) throw new Error('哔哩轻小说正文结构已变化');
+            this.collect(content, cid, page, out);
+            for (const link of doc.querySelectorAll('.mlfy_page a')) {
+                if (!/下一页|下一頁/.test(link.text)) continue;
+                const match = (link.attributes.href || '').match(
+                    new RegExp('^(?:https?://www\\.linovelib\\.com)?/novel/' + id + '/' + cid + '_(\\d+)\\.html$'));
+                if (match && Number(match[1]) > page) next = JSON.stringify({id, cid, page: Number(match[1])});
+            }
+        } finally { doc.dispose(); }
+        if (!out.blocks.length) throw new Error('章节没有可读正文，可能已被站点下架或未公开');
+        const missing = out.missing || shortened;
+        return {schemaVersion: 1, blocks: out.blocks, nextCursor: next,
+            complete: next == null && !missing, hasMissingContent: missing,
+            notice: shortened ? '站点未返回完整正文，可重试或结束保留'
+                : out.missing ? '部分插图地址未取得，可重试或结束保留' : ''};
+    }
+
+    parseRank(doc) {
+        const books = [], seen = new Set();
+        for (const item of doc.querySelectorAll('.rank_d_list')) {
+            const name = item.querySelector('.rank_d_b_name a') || item.querySelector('a[href^="/novel/"]');
+            const match = name && (name.attributes.href || '').match(/^\/novel\/(\d{1,8})\.html$/);
+            const title = name ? (name.attributes.title || name.text).replace(/\s+/g, ' ').trim() : '';
+            if (!match || !title || seen.has(match[1])) continue;
+            seen.add(match[1]);
+            let author = '', status = '';
+            for (const a of item.querySelectorAll('.rank_d_b_cate a')) {
+                const value = a.text.trim();
+                if ((a.attributes.href || '').indexOf('/authorarticle/') >= 0) author = value;
+                else if (/^(连载|完结|完本|停更)/.test(value)) status = value;
+            }
+            const intro = item.querySelector('.rank_d_b_info'), time = item.querySelector('.rank_d_b_time');
+            books.push({id: match[1], title, author, status, cover: this.firstImage(item),
+                description: intro ? intro.text.replace(/\s+/g, ' ').trim() : '',
+                updated: time ? time.text.trim() : '', url: this.bookUrl(match[1])});
+        }
+        return books;
+    }
+
+    parseMobileList(doc) {
+        const books = [], seen = new Set();
+        for (const item of doc.querySelectorAll('li.book-li')) {
+            let match = null;
+            for (const a of item.querySelectorAll('a')) {
+                match = (a.attributes.href || '').match(/^\/novel\/(\d{1,8})\.html$/);
+                if (match) break;
+            }
+            const heading = item.querySelector('.book-title');
+            const title = heading ? heading.text.replace(/\s+/g, ' ').trim() : '';
+            if (!match || !title || seen.has(match[1])) continue;
+            seen.add(match[1]);
+            let author = '', status = '';
+            for (const node of item.querySelectorAll('.book-author, .tag-small.red')) {
+                const value = node.text.replace(/\s+/g, ' ').trim();
+                // The author label starts with the icon title "作者".
+                if ((node.classNames || []).includes('book-author')) author = value.replace(/^作者\s*/, '');
+                else status = value;
+            }
+            const intro = item.querySelector('.book-desc');
+            books.push({id: match[1], title, author, status, cover: this.firstImage(item),
+                description: intro ? intro.text.replace(/\s+/g, ' ').trim() : '',
+                url: this.bookUrl(match[1])});
+        }
+        return books;
+    }
+
+    async discover(kind, cursor) {
+        let page = 1;
+        if (cursor != null) {
+            const state = JSON.parse(cursor);
+            if (state.scope !== kind || !Number.isSafeInteger(state.page) || state.page < 2 || state.page > 10000) {
+                throw new Error('无效列表续页');
+            }
+            page = state.page;
+        }
+        const rank = this.ranks[kind], slug = kind.startsWith('category:') ? kind.substring(9) : '';
+        let heading, markup;
+        if (rank) {
+            heading = rank[1];
+            markup = await this.fetch('GET', this.base + '/top/' + rank[0] + '/' + page + '.html');
+        } else if (this.imprints[slug]) {
+            heading = this.imprints[slug];
+            markup = await this.fetch('GET', this.mobile + '/wenku/' + slug + '/' + page + '.html');
+        } else throw new Error('未知小说栏目');
+        const doc = new HtmlDocument(markup);
+        try {
+            const title = doc.querySelector('title');
+            if (!title || !title.text.includes(heading)) throw new Error('哔哩轻小说列表页面身份不匹配');
+            // Past the last page the site renders an empty list; that ends the walk.
+            const books = rank ? this.parseRank(doc) : this.parseMobileList(doc);
+            return {books, nextCursor: books.length ? JSON.stringify({scope: kind, page: page + 1}) : null};
+        } finally { doc.dispose(); }
+    }
+
+    categories() {
+        return Object.entries(this.imprints).map(([id, title]) => ({id, title}));
+    }
+
+    // Inline illustrations on the image host require the site as referer.
+    imageHeaders(url) {
+        const site = /linovelib\.com|readpai\.com/i.test(url) ? this.base : this.mobile;
+        return {Accept: 'image/*', Referer: site + '/'};
+    }
+}

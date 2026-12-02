@@ -119,5 +119,16 @@
     "fileName": "huanmeng.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/huanmeng.js",
     "capabilities": ["discover", "categories"]
+  },
+  {
+    "name": "哔哩轻小说",
+    "key": "linovelib",
+    "type": "novel",
+    "apiVersion": 1,
+    "version": "1.0.0",
+    "minAppVersion": "1.6.3",
+    "fileName": "linovelib.js",
+    "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/linovelib.js",
+    "capabilities": ["discover", "categories"]
   }
 ]
