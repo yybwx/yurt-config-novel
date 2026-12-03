@@ -2,7 +2,7 @@ class LinovelibNovelSource extends NovelSource {
     name = '哔哩轻小说';
     key = 'linovelib';
     apiVersion = 1;
-    version = '1.0.4';
+    version = '1.0.5';
     chapterRevision = '2';
     minAppVersion = '1.6.3';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/linovelib.js';
@@ -28,9 +28,8 @@ class LinovelibNovelSource extends NovelSource {
     // Android WebView variant shortened chapters, and the client keeps the UA of
     // a browser verification for the site.
     agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-    // Version of /scripts/chapterlog.js whose paragraph order readingOrder()
-    // replays.
-    readerRules = 'ab-4f0c72ac850f7efe436249ae';
+    _readerRules = new Map();
+    _readerRequests = new Map();
     _queue = {};
     _readyAt = {};
 
@@ -461,11 +460,53 @@ class LinovelibNovelSource extends NovelSource {
             notice: missing ? '哔哩轻小说目录部分章节未取得，可刷新目录重试' : undefined};
     }
 
-    // Long pages arrive with the paragraphs after the 20th out of order; the
-    // site's chapterlog.js puts them back in the browser. Other nodes keep their
-    // places, so illustrations stay in the story. The replay matches one version
-    // of that script, and a page with another version may hide another order.
-    readingOrder(content, markup, cid, url) {
+    readerError(url) {
+        return new Error('NOVEL_SOURCE_RULES_CHANGED 哔哩轻小说段落还原规则无法确认，请更新小说源 ' + url);
+    }
+
+    readerVersion(doc, url) {
+        let version;
+        for (const script of doc.querySelectorAll('script[src]')) {
+            const src = script.attributes.src || '';
+            if (!/(?:^|\/)scripts\/chapterlog\.js(?=[?#]|$)/.test(src)) continue;
+            const reference = src.match(/^(?:(?:https?:)?\/\/www\.linovelib\.com)?\/scripts\/chapterlog\.js\?([^#]+)$/);
+            const values = reference ? reference[1].split('&').filter(part => part.startsWith('v=')) : [];
+            const current = values.length === 1 && values[0].slice(2);
+            if (!current || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(current) || (version && version !== current)) {
+                throw this.readerError(url);
+            }
+            version = current;
+        }
+        return version;
+    }
+
+    async readerRule(version, url, retry) {
+        // Keep the first audited version available for pages served from old caches.
+        if (version === 'ab-4f0c72ac850f7efe436249ae') return [689, 149];
+        if (this._readerRules.has(version)) return this._readerRules.get(version);
+        let request = this._readerRequests.get(version);
+        if (!request) {
+            const path = this.base + '/scripts/chapterlog.js?v=' + version;
+            request = this.fetch('GET', path, null, url, {retry}).then(script => {
+                try {
+                    const rule = LinovelibReaderRule.parse(script, version);
+                    if (this._readerRules.size >= 32) this._readerRules.delete(this._readerRules.keys().next().value);
+                    this._readerRules.set(version, rule);
+                    return rule;
+                } catch (_) {
+                    throw this.readerError(url);
+                }
+            }, error => {
+                if (/^HTTP 404\b/.test(error?.message || String(error))) throw this.readerError(url);
+                throw error;
+            }).finally(() => this._readerRequests.delete(version));
+            this._readerRequests.set(version, request);
+        }
+        return request;
+    }
+
+    // Restore only the paragraph slots. Other nodes keep their places.
+    async readingOrder(content, version, cid, url, retry) {
         const units = [];
         for (const node of content.nodes) {
             if (node.type === 'text') units.push({text: node.text});
@@ -476,14 +517,11 @@ class LinovelibNovelSource extends NovelSource {
         const filled = unit => unit.element && unit.element.localName === 'p' &&
             unit.element.innerHTML.replace(/\u00a0/g, '&nbsp;').replace(/\s+/g, '');
         const slots = units.filter(filled);
-        const rules = markup.match(/\/scripts\/chapterlog\.js(?:\?v=([\w.-]+))?/);
-        if (slots.length > 20 || rules) {
-            if (!rules || rules[1] !== this.readerRules) {
-                throw new Error('哔哩轻小说更换了正文防抓取规则，请更新小说源 ' + url);
-            }
-        }
+        if (!version && slots.length > 20) throw this.readerError(url);
+        const rule = version ? await this.readerRule(version, url, retry) : null;
         if (slots.length <= 20) return units;
-        let seed = Number(cid) * 689 + 149;
+        let seed = Number(cid) * rule[0] + rule[1];
+        if (!Number.isSafeInteger(seed * 9302 + 49397)) throw this.readerError(url);
         const tail = slots.map((_, i) => i).slice(20);
         for (let i = tail.length - 1; i > 0; i--) {
             seed = (seed * 9302 + 49397) % 233280;
@@ -589,7 +627,7 @@ class LinovelibNovelSource extends NovelSource {
             (counter && (Number(counter[1]) !== page || !Number.isSafeInteger(total) || total < page ||
                 (previousTotal != null && previousTotal !== total))) ||
             (total != null && sequential !== (page < total)) ||
-            (page > 1 && !sequential && !terminal && total == null);
+            (!sequential && !terminal && total == null);
         return {next: !missing && sequential, missing: !!missing, total};
     }
 
@@ -637,7 +675,9 @@ class LinovelibNovelSource extends NovelSource {
             if (note && /[沒没]有可[閱阅][讀读]的章[節节]/.test(note.text)) {
                 throw new Error('哔哩轻小说未提供本章正文，可能尚未公开或需要访问权限');
             }
-            this.collect(this.readingOrder(content, markup, cid, url), cid, page, out);
+            const version = this.readerVersion(doc, url);
+            const units = await this.readingOrder(content, version, cid, url, options.retry);
+            this.collect(units, cid, page, out);
             pager = this.chapterPager(doc, id, cid, page, state.total);
         } finally { doc.dispose(); }
         if (!out.blocks.length) throw new Error('章节没有可读正文，可能已被站点下架或未公开');
@@ -816,5 +856,214 @@ class LinovelibNovelSource extends NovelSource {
     imageHeaders(url) {
         const site = /linovelib\.com|readpai\.com/i.test(url) ? this.base : this.mobile;
         return {Accept: 'image/*', Referer: site + '/'};
+    }
+}
+
+
+// The site supplies the rule as an obfuscated script. Decode its data and verify
+// the token shapes of the decoder and the reader. Do not run the downloaded JS.
+class LinovelibReaderRule {
+    static identifier = '_0x[0-9a-fA-F]+';
+    static wrapper = 'rp_[A-Za-z0-9_]+';
+    static number = '0x[0-9a-fA-F]+|[0-9]+';
+    static quoted = String.raw`'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"`;
+    static decoderShape = '2e5ad10d67a5ba1325646ed02c85682ab3d32a9c34db92c242757d4cba8c6f2b';
+    static readerShape = '0379d2b106bd0b47e95c9ad40dda77e95f0724183851928facab6edfe602bb6b';
+
+    static arithmetic(expression) {
+        const tokens = expression.match(/0x[0-9a-fA-F]+|[0-9]+|\S/g) || [];
+        if (!tokens.length || tokens.length > 600 || /\+\+|--|\*\*|\/\//.test(expression)) {
+            throw new Error('unsupported arithmetic');
+        }
+        let index = 0;
+        const operand = () => {
+            const token = tokens[index++];
+            if (token === '+') return operand();
+            if (token === '-') return -operand();
+            if (token === '(') {
+                const value = calculate();
+                if (tokens[index++] !== ')') throw new Error('unclosed number expression');
+                return value;
+            }
+            if (!/^(?:0x[0-9a-fA-F]+|[0-9]+)$/.test(token) || /^0\d/.test(token)) {
+                throw new Error('unexpected number expression');
+            }
+            return Number(token);
+        };
+        const precedence = {'+': 1, '-': 1, '*': 2, '/': 2};
+        const calculate = (level = 0) => {
+            let value = operand(), op = tokens[index];
+            while ((precedence[op] || 0) > level) {
+                index++;
+                const right = calculate(precedence[op]);
+                if (op === '+') value += right;
+                else if (op === '-') value -= right;
+                else if (op === '*') value *= right;
+                else value /= right;
+                op = tokens[index];
+            }
+            return value;
+        };
+        const result = calculate();
+        if (index !== tokens.length || !Number.isFinite(result)) throw new Error('invalid arithmetic');
+        return result;
+    }
+
+    static integer(expression) {
+        const number = this.arithmetic(expression);
+        if (!Number.isSafeInteger(number)) throw new Error('invalid integer');
+        return number;
+    }
+
+    static foldNumbers(code) {
+        const literal = new RegExp('(' + this.quoted + ')', 'g');
+        const parenthesized = /\(([^()]*\b0x[0-9a-fA-F]+[^()]*)\)/g;
+        const bare = /(?<![\w])(-?0x[0-9a-fA-F]+(?:\s*[+*-]\s*-?0x[0-9a-fA-F]+)*)/g;
+        const fold = (match, expression, grouped) => {
+            if (!/^(?:0x[0-9a-fA-F]+|[0-9+*()\s-])+$/.test(expression)) return match;
+            const value = String(this.integer(expression));
+            return grouped ? '(' + value + ')' : value;
+        };
+        for (let round = 0; round < 16; round++) {
+            const next = code.split(literal).map((piece, i) => i % 2 ? piece : piece
+                .replace(parenthesized, (match, expr) => fold(match, expr, true))
+                .replace(bare, (match, expr) => fold(match, expr, false))).join('');
+            if (code === next) return code;
+            code = next;
+        }
+        throw new Error('too much numeric nesting');
+    }
+
+    static fingerprint(code) {
+        const pattern = new RegExp(this.quoted + String.raw`|/\\s\+/g|` + this.number +
+            String.raw`|[A-Za-z_$][A-Za-z0-9_$]*|===|!==|>>>|>>|\+\+|--|&&|\|\||\S`, 'g');
+        const privateName = new RegExp('^(?:' + this.identifier + '|' + this.wrapper + ')$');
+        const names = new Map(), escapes = {n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v', 0: '\0'};
+        const canonical = (code.match(pattern) || []).map(token => {
+            if (token[0] === '"' || token[0] === "'") {
+                return JSON.stringify(token.slice(1, -1).replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|[\s\S])/g,
+                    (_, raw) => /^[xu]/.test(raw) ? String.fromCharCode(parseInt(raw.slice(1), 16)) : escapes[raw] ?? raw));
+            }
+            if (!privateName.test(token)) return token;
+            if (!names.has(token)) names.set(token, names.size);
+            return '@' + names.get(token);
+        }).join(' ');
+        const bytes = new Uint8Array(Convert.sha256(Convert.encodeUtf8(canonical)));
+        return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    }
+
+    static strings(table, alphabet) {
+        const standard = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
+        if (alphabet.length !== standard.length || new Set(alphabet).size !== standard.length ||
+            !alphabet.endsWith('=') || Array.from(alphabet).some(char => !standard.includes(char))) {
+            throw new Error('unknown string alphabet');
+        }
+        const entries = table.split(',');
+        if (entries.length > 128) throw new Error('unknown string table');
+        return entries.map(entry => {
+            const b64 = entry.slice(1, -1).replace(/./g, char => standard[alphabet.indexOf(char)]);
+            return Convert.decodeUtf8(Convert.decodeBase64(b64 + '='.repeat((4 - b64.length % 4) % 4)));
+        });
+    }
+
+    static parse(source, version) {
+        const begin = '/* JIEQI_READER_RULES_BEGIN */', end = '/* JIEQI_READER_RULES_END */';
+        const start = source.indexOf(begin), stop = source.indexOf(end);
+        if (source.length > 65536 || start < 0 || stop <= start ||
+            source.lastIndexOf(begin) !== start || source.lastIndexOf(end) !== stop) {
+            throw new Error('missing or oversized reader block');
+        }
+        const envelope = source.slice(start + begin.length, stop).match(
+            /^\s*\/\* chapterlog: ([A-Za-z0-9][A-Za-z0-9._-]{0,63}) \*\/\s*;\(function\(\)\{([\s\S]*)\}\)\(\);\s*$/);
+        if (!envelope || envelope[1] !== version) throw new Error('reader version mismatch');
+        const block = envelope[2], n = this.identifier, w = this.wrapper;
+        const decoder = block.match(new RegExp(String.raw`function (?<name>${w})\((?<a>${n}),(?<b>${n})\)\{` +
+            String.raw`var ${n}=(?<table>${w})\(\);return \k<name>=function\((?<index>${n}),${n}\)\{` +
+            String.raw`\k<index>=\k<index>-\((?<offset>[^()]*)\);`));
+        const table = block.match(new RegExp(String.raw`function (?<name>${w})\(\)\{var (?<array>${n})=\[` +
+            String.raw`(?<strings>'[A-Za-z0-9+/=]+'(?:,'[A-Za-z0-9+/=]+')*)\];` +
+            String.raw`\k<name>=function\(\)\{return \k<array>;\};return \k<name>\(\);\}`));
+        const rotation = block.match(new RegExp(
+            String.raw`\(function\((?<factory>${n}),(?<wanted>${n})\)\{` +
+            String.raw`var (?<lookup>${n})=(?<decoder>${w}),(?<array>${n})=\k<factory>\(\);` +
+            String.raw`while\(!!\[\]\)\{try\{var (?<sum>${n})=(?<expression>[^;]+);` +
+            String.raw`if\(\k<sum>===\k<wanted>\)break;else \k<array>\['push'\]\(\k<array>\['shift'\]\(\)\);\}` +
+            String.raw`catch\(${n}\)\{\k<array>\['push'\]\(\k<array>\['shift'\]\(\)\);\}\}\}` +
+            String.raw`\((?<table>${w}),(?<target>[^,]+)\),\s*(?=\(function\(\)\{)`));
+        if (!decoder || !table || !rotation || decoder.groups.table !== table.groups.name ||
+            rotation.groups.decoder !== decoder.groups.name || rotation.groups.table !== table.groups.name) {
+            throw new Error('unknown reader wrapper');
+        }
+        const {name, a, b, offset} = decoder.groups;
+        const afterDecoder = decoder.index + decoder[0].length;
+        const tail = '},' + name + '(' + a + ',' + b + ');}';
+        const decoderTail = block.indexOf(tail, afterDecoder);
+        const readerStart = rotation.index + rotation[0].length;
+        const readerTail = block.indexOf('}()));', readerStart);
+        if (decoderTail < 0 || readerTail < 0) throw new Error('incomplete reader wrapper');
+        const decoderStop = decoderTail + tail.length, readerStop = readerTail + '}()));'.length;
+        const spans = [[decoder.index, decoderStop], [table.index, table.index + table[0].length],
+            [rotation.index, readerStop]].sort((left, right) => left[0] - right[0]);
+        let last = 0;
+        for (const [from, to] of spans) {
+            if (from < last || block.slice(last, from).trim()) throw new Error('extra code in reader wrapper');
+            last = to;
+        }
+        if (block.slice(last).trim()) throw new Error('extra code in reader wrapper');
+        const decoderCode = decoder[0].slice(0, -offset.length - 2) + 'OFFSET);' + block.slice(afterDecoder, decoderStop);
+        const alphabet = decoderCode.match(/'([A-Za-z0-9+/=]{65})'/);
+        if (!alphabet) throw new Error('missing string alphabet');
+        const strings = this.strings(table.groups.strings, alphabet[1]);
+        const properties = new Map();
+        if (/[\r\n]/.test(decoderCode)) throw new Error('unexpected decoder line break');
+        const normalizedDecoder = decoderCode.replace(alphabet[0], "'ALPHABET'").replace(
+            new RegExp(name + String.raw`\['([A-Za-z]{6})'\]`, 'g'), (_, key) => {
+                if (!properties.has(key)) properties.set(key, properties.size);
+                return name + "['private" + properties.get(key) + "']";
+            });
+        if (this.fingerprint(this.foldNumbers(normalizedDecoder)) !== this.decoderShape) {
+            throw new Error('unsupported string decoder');
+        }
+
+        const tableOffset = this.integer(offset);
+        const {lookup, expression, target} = rotation.groups;
+        const lookupCall = new RegExp(String.raw`parseInt\(${lookup}\((${this.number})\)\)`, 'g');
+        const positions = Array.from(expression.matchAll(lookupCall), match => Number(match[1]) - tableOffset);
+        const wanted = this.integer(target), shifts = [];
+        if (!positions.length || positions.some(index => index < 0 || index >= strings.length)) {
+            throw new Error('invalid rotation expression');
+        }
+        for (let shift = 0; shift < strings.length; shift++) {
+            const values = positions.map(index => strings[(index + shift) % strings.length].match(/^\s*([+-]?\d+)/));
+            if (!values.every(Boolean)) continue;
+            let i = 0;
+            const resolved = expression.replace(lookupCall, () => '(' + Number(values[i++][1]) + ')');
+            if (this.arithmetic(resolved) === wanted) shifts.push(shift);
+        }
+        if (shifts.length !== 1) throw new Error('ambiguous string table rotation');
+
+        let reader = block.slice(readerStart, readerStop);
+        if (/[\r\n]/.test(reader)) throw new Error('unexpected reader line break');
+        const aliases = new Set([name]);
+        const assignments = Array.from(reader.matchAll(new RegExp(String.raw`\b(${n})=(${n}|${w})(?=[,;])`, 'g')));
+        let previousSize;
+        do {
+            previousSize = aliases.size;
+            for (const [, key, other] of assignments) if (aliases.has(other)) aliases.add(key);
+        } while (previousSize !== aliases.size);
+        const calls = new RegExp(String.raw`\b(?:${Array.from(aliases).join('|')})\((${this.number})\)`, 'g');
+        reader = this.foldNumbers(reader.replace(calls, (_, index) => {
+            const position = Number(index) - tableOffset;
+            if (position < 0 || position >= strings.length) throw new Error('invalid reader string index');
+            return JSON.stringify(strings[(position + shifts[0]) % strings.length]);
+        }));
+        const seed = new RegExp(String.raw`(Number\(${n}\)\*)\((0|[1-9]\d*)\)\+\((0|[1-9]\d*)\)(?=,${n}=\[\];)`);
+        const parameters = reader.match(seed);
+        if (!parameters || this.fingerprint(reader.replace(seed, '$1(@)+(@)')) !== this.readerShape) {
+            throw new Error('unsupported reader structure');
+        }
+        const rule = parameters.slice(2).map(Number);
+        if (!rule.every(Number.isSafeInteger)) throw new Error('invalid chapter seed');
+        return rule;
     }
 }
