@@ -18,6 +18,8 @@ class ExampleNovelSource extends NovelSource {
 
 `key` 必须符合 `[a-zA-Z_][a-zA-Z0-9_]{0,63}`，安装后不应改变。清单中的 `key/type/apiVersion/version/minAppVersion` 与脚本保持一致。当前能力为 `discover`、`categories`、`comments` 和 `commentReplies`。评论能力为协议 v1 的可选扩展，旧源无需添加；客户端仅在启用源声明 `comments` 时显示入口。版本与最低应用版本为三段数字。
 
+`chapterRevision` 是可选的正文修订标识，类型为非空字符串，最长 64 个字符。正文解析规则与已保存数据不兼容时才更换此值。支持该标识的客户端在明确下载时从章首读取新修订，完整取得后再替换旧正文。已保存的完整章节可以继续离线阅读。源遇到失效的章内游标时可抛出包含 `NOVEL_CURSOR_EXPIRED` 的错误，触发客户端重新获取本章。
+
 脚本可以实现 `async init()`。持久化使用 `loadData(key)`、`saveData(key, value)`、`deleteData(key)`，仅访问自身小说源数据。不要在源仓库提交 `.data`、账户、Cookie 或全文文件。导入与更新会执行脚本，仅安装可信来源。
 
 ## 2. 必需方法
@@ -38,11 +40,12 @@ class ExampleNovelSource extends NovelSource {
 return {
     chapters: [{id: '100', title: '序章', volume: '第一卷', url: 'https://example.com/chapter/100'}],
     complete: false,
-    nextCursor: '下一目录页的游标'
+    nextCursor: '下一目录页的游标',
+    notice: ''
 };
 ```
 
-保持源顺序，分卷信息放在每章的 `volume`。排除最新章节预览、广告与错误提示链接。续页必须属于当前书籍，动态签名从当前页面获取，不硬编码。`complete` 明确为布尔值；尚有续页时不得标完整。客户端逐页追加并按章 ID 去重。
+保持源顺序，分卷信息放在每章的 `volume`。排除最新章节预览、广告与错误提示链接。续页必须属于当前书籍，动态签名从当前页面获取，不硬编码。`complete` 明确为布尔值；尚有续页时不得标完整。客户端逐页追加并按章 ID 去重。源在到达目录末尾时仍有无法确认的章节，可以返回已核实的章节，以 `complete: false`、`nextCursor: null` 和非空 `notice` 表明缺失。支持该状态的客户端保留已知章节，重试从目录开头读取。
 
 站点若只提供卷的固定 ID，可将每卷作为一个阅读/下载单元，如拷贝的 `copy_novel`；卷内小章节标题和插图保留在正文块中，不用标题、顺序或 TXT 临时地址拼造章节身份。完整卷列表可一次返回，取得目录时不预取全书正文。
 
