@@ -125,7 +125,7 @@
     "key": "linovelib",
     "type": "novel",
     "apiVersion": 1,
-    "version": "1.0.2",
+    "version": "1.0.3",
     "minAppVersion": "1.6.3",
     "fileName": "linovelib.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/linovelib.js",

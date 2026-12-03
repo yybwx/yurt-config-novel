@@ -2,7 +2,7 @@ class LinovelibNovelSource extends NovelSource {
     name = '哔哩轻小说';
     key = 'linovelib';
     apiVersion = 1;
-    version = '1.0.2';
+    version = '1.0.3';
     minAppVersion = '1.6.3';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/linovelib.js';
     capabilities = ['discover', 'categories'];
@@ -23,6 +23,13 @@ class LinovelibNovelSource extends NovelSource {
         new: ['postdate', '最新入库']};
     interval = 1500;
     retryWaits = [8000, 10000, 10000];
+    // Pages other than search are read as a desktop browser. The site hands its
+    // Android WebView variant shortened chapters, and the client keeps the UA of
+    // a browser verification for the site.
+    agent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+    // Version of /scripts/chapterlog.js whose paragraph order readingOrder()
+    // replays.
+    readerRules = 'ab-4f0c72ac850f7efe436249ae';
     _queue = {};
     _readyAt = {};
 
@@ -71,16 +78,29 @@ class LinovelibNovelSource extends NovelSource {
     // Requests without a browser-like Accept-Language get a shortened page that
     // ends in the site's "內容加載失敗" notice. Chapter pages may carry it and are
     // then reported as incomplete; any other page must fail instead of passing
-    // for complete data.
-    async fetch(method, url, data, referer, partial) {
+    // for complete data. Search keeps the client's identity for the site, which
+    // holds the session of the browser verification.
+    async fetch(method, url, data, referer, options) {
         // Pages refer to themselves unless a reading path is given.
         const origin = (url.match(/^https?:\/\/[^/]+/) || [''])[0];
         const headers = {Referer: referer || origin + '/',
             Accept: 'text/html,application/xhtml+xml',
             'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8', 'http_client': 'dart:io'};
+        const browser = options != null && options.browser;
+        if (!browser) headers['User-Agent'] = this.agent;
         if (data != null) headers['Content-Type'] = 'application/x-www-form-urlencoded';
-        const markup = await this.page(method, url, headers, data);
-        if (!partial && this.degraded(markup)) {
+        let markup;
+        try {
+            markup = await this.page(method, url, headers, data);
+        } catch (error) {
+            // A Cloudflare clearance belongs to the browser that earned it. When
+            // the desktop identity is challenged, try the identity the client
+            // keeps for this site before reporting the verification.
+            if (browser || !/浏览器验证/.test((error && error.message) || String(error))) throw error;
+            delete headers['User-Agent'];
+            markup = await this.page(method, url, headers, data);
+        }
+        if (!(options != null && options.partial) && this.degraded(markup)) {
             throw new Error('哔哩轻小说返回了不完整的页面，请稍后重试 ' + url);
         }
         return markup;
@@ -96,7 +116,7 @@ class LinovelibNovelSource extends NovelSource {
             [301, 302, 303].includes(response.status)) {
             const path = this.sitePath(response.headers?.location || response.headers?.Location);
             if (!path) throw new Error('哔哩轻小说返回了无法打开的搜索跳转');
-            return this.fetch('GET', this.base + path, null, url);
+            return this.fetch('GET', this.base + path, null, url, {browser: true});
         }
         if (response.status === 429) throw new Error('哔哩轻小说请求过于频繁，被暂时限流，请稍后重试');
         if (response.status !== 200) throw new Error('HTTP ' + response.status + '：哔哩轻小说请求失败 ' + url);
@@ -158,8 +178,8 @@ class LinovelibNovelSource extends NovelSource {
         if (state && (state.q !== q || !/^\/S6\//.test(state.u || ''))) throw new Error('无效搜索续页');
         const form = 'searchkey=' + this.percentEncode(q);
         const markup = state
-            ? await this.fetch('GET', this.base + state.u, null, this.base + '/')
-            : await this.fetch('POST', this.base + '/S6/', form, this.base + '/');
+            ? await this.fetch('GET', this.base + state.u, null, this.base + '/', {browser: true})
+            : await this.fetch('POST', this.base + '/S6/', form, this.base + '/', {browser: true});
         const result = this.readSearchPage(q, markup);
         if (result?.requiresVerification) {
             throw new Error('哔哩轻小说搜索需要图片验证码，请在打开的网页中完成验证后返回重试。 浏览器验证：'
@@ -364,9 +384,45 @@ class LinovelibNovelSource extends NovelSource {
             nextCursor: remaining.length ? JSON.stringify({id, volumes: remaining}) : null};
     }
 
+    // Long pages arrive with the paragraphs after the 20th out of order; the
+    // site's chapterlog.js puts them back in the browser. Other nodes keep their
+    // places, so illustrations stay in the story. The replay matches one version
+    // of that script, and a page with another version may hide another order.
+    readingOrder(content, markup, cid, url) {
+        const units = [];
+        for (const node of content.nodes) {
+            if (node.type === 'text') units.push({text: node.text});
+            else if (node.type === 'element') units.push({element: node.toElement()});
+        }
+        // The script counts a paragraph when its markup has more than whitespace;
+        // the browser serializes U+00A0 as an entity.
+        const filled = unit => unit.element && unit.element.localName === 'p' &&
+            unit.element.innerHTML.replace(/\u00a0/g, '&nbsp;').replace(/\s+/g, '');
+        const slots = units.filter(filled);
+        const rules = markup.match(/\/scripts\/chapterlog\.js(?:\?v=([\w.-]+))?/);
+        if (slots.length > 20 || rules) {
+            if (!rules || rules[1] !== this.readerRules) {
+                throw new Error('哔哩轻小说更换了正文防抓取规则，请更新小说源 ' + url);
+            }
+        }
+        if (slots.length <= 20) return units;
+        let seed = Number(cid) * 689 + 149;
+        const tail = slots.map((_, i) => i).slice(20);
+        for (let i = tail.length - 1; i > 0; i--) {
+            seed = (seed * 9302 + 49397) % 233280;
+            const j = Math.floor(seed / 233280 * (i + 1));
+            [tail[i], tail[j]] = [tail[j], tail[i]];
+        }
+        // The story's paragraph k was sent in slot perm[k] of the page.
+        const elements = [];
+        slots.forEach((unit, k) => { elements[k < 20 ? k : tail[k - 20]] = unit.element; });
+        let k = 0;
+        return units.map(unit => (unit === slots[k] ? {element: elements[k++]} : unit));
+    }
+
     // Read inert markup only. Ruby annotations stay out of the text; the ad
     // block and the "show more images" hint are not story content.
-    collect(root, cid, page, out) {
+    collect(units, cid, page, out) {
         const skipped = ['rt', 'rp', 'script', 'style', 'noscript', 'ins'];
         const splitting = /^(p|div|center|h[1-6]|li|tr|td|th|blockquote|table|ul|ol|hr|section|article)$/;
         let text = '';
@@ -408,7 +464,12 @@ class LinovelibNovelSource extends NovelSource {
             if (block) flush();
             if (out.blocks.length > 40000) throw new Error('章节内容过多');
         };
-        walk(root); flush();
+        for (const unit of units) {
+            if (unit.element) walk(unit.element);
+            else text += unit.text;
+        }
+        flush();
+        if (out.blocks.length > 40000) throw new Error('章节内容过多');
     }
 
     // Long chapters continue at {cid}_{n}.html; the "下一页" link leads to the
@@ -420,10 +481,12 @@ class LinovelibNovelSource extends NovelSource {
         if (state.id !== id || state.cid !== cid || !Number.isSafeInteger(state.page) ||
             state.page < (cursor == null ? 1 : 2) || state.page > 500) throw new Error('无效正文续页');
         const page = state.page, url = this.chapterUrl(id, cid, page);
-        let markup = await this.fetch('GET', url, null, this.catalogUrl(id), true);
+        let markup = await this.fetch('GET', url, null, this.catalogUrl(id), {partial: true});
         // The shortened variant is not worth keeping while a fresh request may
         // still return the whole page.
-        if (this.degraded(markup)) markup = await this.fetch('GET', url, null, this.catalogUrl(id), true);
+        if (this.degraded(markup)) {
+            markup = await this.fetch('GET', url, null, this.catalogUrl(id), {partial: true});
+        }
         const shortened = this.degraded(markup);
         const params = markup.match(/ReadParams=\{[^}]*\}/);
         const field = name => {
@@ -443,7 +506,7 @@ class LinovelibNovelSource extends NovelSource {
             if (note && /[沒没]有可[閱阅][讀读]的章[節节]/.test(note.text)) {
                 throw new Error('哔哩轻小说未提供本章正文，可能尚未公开或需要访问权限');
             }
-            this.collect(content, cid, page, out);
+            this.collect(this.readingOrder(content, markup, cid, url), cid, page, out);
             for (const link of doc.querySelectorAll('.mlfy_page a')) {
                 if (!/下一页|下一頁/.test(link.text)) continue;
                 const match = (link.attributes.href || '').match(
