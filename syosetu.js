@@ -1,11 +1,21 @@
 class SyosetuNovelSource extends NovelSource {
     name = '小説家になろう（日文）';
     key = 'syosetu';
-    version = '1.0.0';
+    version = '1.0.1';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/syosetu.js';
-    capabilities = ['discover', 'categories', 'comments', 'commentReplies'];
+    capabilities = ['discover', 'categories', 'comments', 'commentReplies', 'bookMetadata'];
     base = 'https://ncode.syosetu.com';
     apiBase = 'https://api.syosetu.com/novelapi/api/';
+    // Genre IDs come from the public なろう novel API.
+    genres = {
+        101: '異世界〔恋愛〕', 102: '現実世界〔恋愛〕',
+        201: 'ハイファンタジー〔ファンタジー〕', 202: 'ローファンタジー〔ファンタジー〕',
+        301: '純文学〔文芸〕', 302: 'ヒューマンドラマ〔文芸〕', 303: '歴史〔文芸〕',
+        304: '推理〔文芸〕', 305: 'ホラー〔文芸〕', 306: 'アクション〔文芸〕', 307: 'コメディー〔文芸〕',
+        401: 'VRゲーム〔SF〕', 402: '宇宙〔SF〕', 403: '空想科学〔SF〕', 404: 'パニック〔SF〕',
+        9901: '童話〔その他〕', 9902: '詩〔その他〕', 9903: 'エッセイ〔その他〕',
+        9904: 'リプレイ〔その他〕', 9999: 'その他〔その他〕', 9801: 'ノンジャンル〔ノンジャンル〕',
+    };
     _commentBooks = new Map();
     _replies = new Map();
 
@@ -31,12 +41,19 @@ class SyosetuNovelSource extends NovelSource {
         if (!Array.isArray(value) || !value[0] || !Number.isSafeInteger(value[0].allcount)) throw new Error('なろう API 结果结构已变化');
         return {total: value[0].allcount, rows: value.slice(1)};
     }
-    book(row) {
+    book(row, includeMetadata = false) {
         const id = String(row.ncode || '').toLowerCase();
         if (!this.validId(id) || typeof row.title !== 'string' || !row.title.trim()) throw new Error('なろう书籍格式已变化');
-        return {id, title: row.title, author: row.writer || '',
-            description: (row.story || '') + (row.keyword ? '\n标签：' + row.keyword : ''),
+        const keywords = typeof row.keyword === 'string' ? row.keyword : '';
+        const book = {id, title: row.title, author: row.writer || '',
+            description: (row.story || '') + (keywords ? '\n标签：' + keywords : ''),
             status: row.end === 0 ? '已完结' : '连载中', updated: row.general_lastup || '', url: this.bookUrl(id)};
+        if (!includeMetadata) return book;
+        const tags = [...new Set(keywords.split(/\s+/).filter(Boolean))];
+        const published = typeof row.general_firstup === 'string' ? row.general_firstup.slice(0, 10) : '';
+        return {...book, metadata: {tags, category: this.genres[row.genre] || '',
+            wordCount: Number.isSafeInteger(row.length) && row.length >= 0 ? String(row.length) : '',
+            published}};
     }
     async list(query, cursor, scope) {
         let offset = 1;
@@ -70,7 +87,7 @@ class SyosetuNovelSource extends NovelSource {
         if (!this.validId(id)) throw new Error('无效なろう N代码');
         const result = await this.api({ncode: id, lim: 1});
         if (result.rows.length !== 1) throw new Error('なろう作品不存在或未公开搜索');
-        const book = this.book(result.rows[0]);
+        const book = this.book(result.rows[0], true);
         if (book.id !== id) throw new Error('なろう作品身份不匹配');
         return book;
     }

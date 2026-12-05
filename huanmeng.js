@@ -2,10 +2,10 @@ class HuanmengNovelSource extends NovelSource {
     name = '幻梦轻小说';
     key = 'huanmeng';
     apiVersion = 1;
-    version = '1.0.0';
+    version = '1.0.1';
     minAppVersion = '1.6.3';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/huanmeng.js';
-    capabilities = ['discover', 'categories'];
+    capabilities = ['discover', 'categories', 'bookMetadata'];
     base = 'https://www.huanmengacg.com';
     categoriesById = {'1': '校园', '2': '青春', '3': '恋爱', '4': '治愈', '5': '群像',
         '6': '竞技', '7': '音乐', '8': '美食', '9': '旅行', '10': '欢乐向',
@@ -85,7 +85,8 @@ class HuanmengNovelSource extends NovelSource {
             return {id, title, author: meta['og:novel:author'],
                 status: meta['og:novel:status'] || '',
                 cover, description: meta['og:description'] || '',
-                url: this.bookUrl(id)};
+                url: this.bookUrl(id),
+                metadata: {tags: (meta['og:novel:category'] || '').split(/[\s、，,]+/).filter(Boolean)}};
         } finally { doc.dispose(); }
     }
 

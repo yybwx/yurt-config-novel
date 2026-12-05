@@ -4,131 +4,131 @@
     "key": "shencou",
     "type": "novel",
     "apiVersion": 1,
-    "version": "1.0.0",
+    "version": "1.0.1",
     "minAppVersion": "1.6.3",
     "fileName": "shencou.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/shencou.js",
-    "capabilities": ["discover", "categories"]
+    "capabilities": ["discover", "categories", "bookMetadata"]
   },
   {
     "name": "拷贝轻小说",
     "key": "copy_novel",
     "type": "novel",
     "apiVersion": 1,
-    "version": "1.1.0",
+    "version": "1.1.1",
     "minAppVersion": "1.6.3",
     "fileName": "copy_novel.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/copy_novel.js",
-    "capabilities": ["discover", "categories", "comments", "commentReplies"]
+    "capabilities": ["discover", "categories", "comments", "commentReplies", "bookMetadata"]
   },
   {
     "name": "52书库",
     "key": "shuku52",
     "type": "novel",
     "apiVersion": 1,
-    "version": "1.0.0",
+    "version": "1.0.1",
     "minAppVersion": "1.6.3",
     "fileName": "shuku52.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/shuku52.js",
-    "capabilities": ["discover", "categories"]
+    "capabilities": ["discover", "categories", "bookMetadata"]
   },
   {
     "name": "69书楼",
     "key": "shuku69",
     "type": "novel",
     "apiVersion": 1,
-    "version": "1.0.0",
+    "version": "1.0.1",
     "minAppVersion": "1.6.3",
     "fileName": "shuku69.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/shuku69.js",
-    "capabilities": ["discover", "categories"]
+    "capabilities": ["discover", "categories", "bookMetadata"]
   },
   {
     "name": "カクヨム（日文）",
     "key": "kakuyomu",
     "type": "novel",
     "apiVersion": 1,
-    "version": "1.0.0",
+    "version": "1.0.1",
     "minAppVersion": "1.6.3",
     "fileName": "kakuyomu.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/kakuyomu.js",
-    "capabilities": ["discover", "categories", "comments", "commentReplies"]
+    "capabilities": ["discover", "categories", "comments", "commentReplies", "bookMetadata"]
   },
   {
     "name": "小説家になろう（日文）",
     "key": "syosetu",
     "type": "novel",
     "apiVersion": 1,
-    "version": "1.0.0",
+    "version": "1.0.1",
     "minAppVersion": "1.6.3",
     "fileName": "syosetu.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/syosetu.js",
-    "capabilities": ["discover", "categories", "comments", "commentReplies"]
+    "capabilities": ["discover", "categories", "comments", "commentReplies", "bookMetadata"]
   },
   {
     "name": "同人小说网",
     "key": "axmnyy",
     "type": "novel",
     "apiVersion": 1,
-    "version": "1.0.0",
+    "version": "1.0.1",
     "minAppVersion": "1.6.3",
     "fileName": "axmnyy.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/axmnyy.js",
-    "capabilities": ["discover", "categories"]
+    "capabilities": ["discover", "categories", "bookMetadata"]
   },
   {
     "name": "千千小说网",
     "key": "qianqian",
     "type": "novel",
     "apiVersion": 1,
-    "version": "1.0.0",
+    "version": "1.0.1",
     "minAppVersion": "1.6.3",
     "fileName": "qianqian.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/qianqian.js",
-    "capabilities": ["discover", "categories"]
+    "capabilities": ["discover", "categories", "bookMetadata"]
   },
   {
     "name": "男友小说",
     "key": "nanyou",
     "type": "novel",
     "apiVersion": 1,
-    "version": "1.0.0",
+    "version": "1.0.1",
     "minAppVersion": "1.6.3",
     "fileName": "nanyou.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/nanyou.js",
-    "capabilities": ["discover", "categories"]
+    "capabilities": ["discover", "categories", "bookMetadata"]
   },
   {
     "name": "顶点小说网",
     "key": "ctxs",
     "type": "novel",
     "apiVersion": 1,
-    "version": "1.0.0",
+    "version": "1.0.1",
     "minAppVersion": "1.6.3",
     "fileName": "ctxs.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/ctxs.js",
-    "capabilities": ["discover", "categories"]
+    "capabilities": ["discover", "categories", "bookMetadata"]
   },
   {
     "name": "幻梦轻小说",
     "key": "huanmeng",
     "type": "novel",
     "apiVersion": 1,
-    "version": "1.0.0",
+    "version": "1.0.1",
     "minAppVersion": "1.6.3",
     "fileName": "huanmeng.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/huanmeng.js",
-    "capabilities": ["discover", "categories"]
+    "capabilities": ["discover", "categories", "bookMetadata"]
   },
   {
     "name": "哔哩轻小说",
     "key": "linovelib",
     "type": "novel",
     "apiVersion": 1,
-    "version": "1.0.5",
+    "version": "1.0.6",
     "minAppVersion": "1.6.3",
     "fileName": "linovelib.js",
     "url": "https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/linovelib.js",
-    "capabilities": ["discover", "categories", "comments"]
+    "capabilities": ["discover", "categories", "comments", "bookMetadata"]
   }
 ]

@@ -1,9 +1,9 @@
 class Shuku69NovelSource extends NovelSource {
     name = '69书楼';
     key = 'shuku69';
-    version = '1.0.0';
+    version = '1.0.1';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/shuku69.js';
-    capabilities = ['discover', 'categories'];
+    capabilities = ['discover', 'categories', 'bookMetadata'];
     base = 'https://www.69shuba.cc';
     categoriesById = {'1': '玄幻小说', '2': '修真小说', '3': '都市小说', '4': '历史小说',
         '5': '网游小说', '6': '科幻小说', '7': '恐怖小说', '8': '其他小说'};
@@ -77,13 +77,16 @@ class Shuku69NovelSource extends NovelSource {
             const pick = pattern => { const m = fields.match(pattern); return m ? m[1].trim() : ''; };
             const status = (fields.match(/状\s*态：\s*(连载中|已完结|完结|全本|入库)/) || [])[1] || '';
             const desc = doc.querySelector('.desc');
+            const category = doc.querySelector('meta[property="og:novel:category"]')?.attributes.content ||
+                pick(/类\s*别：\s*([^：:\r\n]{1,32}?)(?=\s*(?:状\s*态|最后更新|最新章节)[：:]|[\r\n]|$)/);
             return {id, title,
                 author: pick(/作\s*者：\s*([^\n]{1,40}?)(?:\s*类\s*别：|$)/),
                 status,
                 updated: pick(/最后更新：\s*([0-9\-: ]{8,20})/),
                 cover: this.base + '/img/' + id + '.jpg',
                 description: this.cleanDescription(desc ? desc.text : ''),
-                url: this.bookUrl(id)};
+                url: this.bookUrl(id),
+                metadata: {category}};
         } finally { doc.dispose(); }
     }
 

@@ -2,10 +2,10 @@ class CtxsNovelSource extends NovelSource {
     name = '顶点小说网';
     key = 'ctxs';
     apiVersion = 1;
-    version = '1.0.0';
+    version = '1.0.1';
     minAppVersion = '1.6.3';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/ctxs.js';
-    capabilities = ['discover', 'categories'];
+    capabilities = ['discover', 'categories', 'bookMetadata'];
     base = 'https://www.ctxs.cc';
     categoriesById = {'1': '玄幻修真', '2': '重生穿越', '3': '都市小说', '4': '军史小说',
         '5': '网游小说', '6': '科幻小说', '7': '灵异小说', '8': '言情小说', '9': '其他小说'};
@@ -86,7 +86,7 @@ class CtxsNovelSource extends NovelSource {
                 status,
                 updated: meta['og:novel:update_time'] || '',
                 cover, description: meta['og:description'] || '',
-                url: this.bookUrl(id)};
+                url: this.bookUrl(id), metadata: {category: meta['og:novel:category'] || ''}};
         } finally { doc.dispose(); }
     }
 

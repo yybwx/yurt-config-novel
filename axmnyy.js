@@ -1,9 +1,9 @@
 class AxmnyyNovelSource extends NovelSource {
     name = '同人小说网';
     key = 'axmnyy';
-    version = '1.0.0';
+    version = '1.0.1';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/axmnyy.js';
-    capabilities = ['discover', 'categories'];
+    capabilities = ['discover', 'categories', 'bookMetadata'];
     base = 'https://www.axmnyy.com';
     categoriesById = {'dushi': '都市小说', 'yanqing': '言情小说', 'xuanhuan': '玄幻小说',
         'xianxia': '仙侠小说', 'lishi': '历史小说', 'wangyou': '网游小说', 'kehuan': '科幻灵异'};
@@ -79,10 +79,11 @@ class AxmnyyNovelSource extends NovelSource {
             const updated = meta('og:novel:update_time');
             const cover = meta('og:image');
             const description = meta('og:description');
+            const wordCount = doc.querySelector('.caption-bookinfo > p span.btn-primary')?.text.trim() || '';
             return {id, title, author: meta('og:novel:author'),
                 status: status === '完结' ? '完结' : status, category, updated, cover,
                 description: description.replace(/\s+/g, ' ').trim(),
-                url: this.bookUrl(id)};
+                url: this.bookUrl(id), metadata: {category, wordCount: wordCount.replace(/字$/, '').trim()}};
         } finally { doc.dispose(); }
     }
 

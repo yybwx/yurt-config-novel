@@ -1,9 +1,9 @@
 class ShencouNovelSource extends NovelSource {
     name = '神凑轻小说';
     key = 'shencou';
-    version = '1.0.0';
+    version = '1.0.1';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/shencou.js';
-    capabilities = ['discover', 'categories'];
+    capabilities = ['discover', 'categories', 'bookMetadata'];
     base = 'https://m.shencou.com';
 
     // Resolve only public HTTP references; never execute the website's scripts.
@@ -82,7 +82,9 @@ class ShencouNovelSource extends NovelSource {
             return {id, title, author: text('.catalog1 .tab .p1').replace(/^作者[:：]\s*/, ''),
                 cover: this.absolute(image && image.attributes.src), description,
                 status: text('.catalog1 .p5'), updated: text('.catalog1 .tab .p2:nth-child(3)').replace(/^更新[:：]\s*/, ''),
-                url: this.base + '/info.php?aid=' + id};
+                url: this.base + '/info.php?aid=' + id,
+                metadata: {imprint: text('.catalog1 .tab .p4'),
+                    wordCount: text('.catalog1 .tab .p6').replace(/字$/, '').trim()}};
         } finally { doc.dispose(); }
     }
 

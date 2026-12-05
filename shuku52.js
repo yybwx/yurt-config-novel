@@ -1,9 +1,9 @@
 class Shuku52NovelSource extends NovelSource {
     name = '52书库';
     key = 'shuku52';
-    version = '1.0.0';
+    version = '1.0.1';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/shuku52.js';
-    capabilities = ['discover', 'categories'];
+    capabilities = ['discover', 'categories', 'bookMetadata'];
     base = 'https://www.52shuku.net';
 
     // Book IDs are the site's own catalog paths, e.g. gl/20_b/bjV7w or the legacy gl/<hash>.
@@ -96,21 +96,34 @@ class Shuku52NovelSource extends NovelSource {
             const title = heading ? heading.text.trim() : '';
             if (!title || !article) throw new Error('小说详情结构已变化');
             const paragraphs = [];
+            const tags = new Set();
             for (const child of article.nodes) {
                 if (child.type === 'text') continue;
                 const paragraph = child.toElement();
                 if (!paragraph || paragraph.localName !== 'p') continue;
                 const text = paragraph.text.trim();
                 if (/^(所属专题|Tips)/.test(text)) break;
-                if (text && text !== '小说简介：') paragraphs.push(text);
-                if (paragraphs.length >= 8) break;
+                if (/^(?:小说)?标签[：:]/.test(text)) {
+                    const links = paragraph.querySelectorAll('a[href]');
+                    for (const link of links) {
+                        const tag = link.text.trim().replace(/\s+/g, ' ');
+                        if (tag && !/\/zuozhe\//.test(link.attributes.href)) tags.add(tag);
+                    }
+                    if (links.length) continue;
+                }
+                if (paragraphs.length < 8 && text && text !== '小说简介：') paragraphs.push(text);
             }
             const stamp = doc.querySelector('time.muted');
             const parts = title.split('_');
             const author = parts.length > 1 ? parts.slice(1).join('_').replace(/【.*$/, '').trim() : '';
+            const breadcrumbs = doc.querySelector('.content .breadcrumbs')?.querySelectorAll('a[href]') || [];
+            const categories = breadcrumbs.slice(1).filter(link => /\/$/.test(link.attributes.href));
+            const category = categories[categories.length - 1]?.text.trim() || '';
+            if (tags.size) paragraphs.push('标签：' + [...tags].join('、'));
             return {id, title, author, description: paragraphs.join('\n'),
                 status: /【[^】]*完结/.test(title) ? '已完结' : '',
-                updated: stamp ? stamp.text.trim() : '', url: this.bookUrl(id)};
+                updated: stamp ? stamp.text.trim() : '', url: this.bookUrl(id),
+                metadata: {category, tags: [...tags]}};
         } finally { doc.dispose(); }
     }
 

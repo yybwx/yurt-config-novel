@@ -1,9 +1,9 @@
 class NanyouNovelSource extends NovelSource {
     name = '男友小说';
     key = 'nanyou';
-    version = '1.0.0';
+    version = '1.0.1';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/nanyou.js';
-    capabilities = ['discover', 'categories'];
+    capabilities = ['discover', 'categories', 'bookMetadata'];
     base = 'https://www.nanyou25.com';
     categoriesById = {'xiaoyuan': '校园言情', 'dushi': '都市言情', 'gudai': '古代言情',
         'luoman': '罗曼史', 'danmei': '耽美', 'baihe': '百合', 'tongren': '同人',
@@ -83,12 +83,15 @@ class NanyouNovelSource extends NovelSource {
             const intro = doc.querySelector('.bookintro');
             const cover = doc.querySelector('.bookcover img, .bookintro img');
             const updated = (doc.querySelector('.booktime') || {text: ''}).text.replace(/更新时间[：:]/, '').trim();
+            const wordCount = doc.querySelectorAll('.booktag span.blue')
+                .map(node => node.text.trim()).find(value => /字$/.test(value)) || '';
+            const category = doc.querySelector('meta[property="og:novel:category"]')?.attributes.content || '';
             return {id, title: heading.text.trim(),
                 author: authorNode ? authorNode.text.trim() : '',
                 status: (fields.match(/(连载中|已完结|完结|全本)/) || [])[1] || '',
                 updated, cover: cover ? this.absolute(cover.attributes.src) : '',
                 description: this.cleanDescription(intro ? intro.text : ''),
-                url: this.bookUrl(id)};
+                url: this.bookUrl(id), metadata: {category, wordCount: wordCount.replace(/字$/, '').trim()}};
         } finally { doc.dispose(); }
     }
 

@@ -1,10 +1,16 @@
 class KakuyomuNovelSource extends NovelSource {
     name = 'カクヨム（日文）';
     key = 'kakuyomu';
-    version = '1.0.0';
+    version = '1.0.1';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/kakuyomu.js';
-    capabilities = ['discover', 'categories', 'comments', 'commentReplies'];
+    capabilities = ['discover', 'categories', 'comments', 'commentReplies', 'bookMetadata'];
     base = 'https://kakuyomu.jp';
+    genres = {
+        FANTASY: '異世界ファンタジー', ACTION: '現代ファンタジー', SF: 'SF',
+        LOVE_STORY: '恋愛', ROMANCE: 'ラブコメ', DRAMA: '現代ドラマ',
+        HORROR: 'ホラー', MYSTERY: 'ミステリー', NONFICTION: 'エッセイ・ノンフィクション',
+        HISTORY: '歴史・時代・伝奇', CRITICISM: '創作論・評論', OTHERS: '詩・童話・その他',
+    };
     _replies = new Map();
 
     validId(id) { return typeof id === 'string' && /^[0-9]{10,24}$/.test(id); }
@@ -45,18 +51,28 @@ class KakuyomuNovelSource extends NovelSource {
         if (!work || work.id !== id || !work.title) throw new Error('カクヨム作品身份不匹配');
         return work;
     }
-    book(state, work) {
+    book(state, work, includeMetadata = false) {
         if (!this.validId(work.id) || !work.title) throw new Error('カクヨム书籍格式已变化');
         const author = work.author ? this.ref(state, work.author) : {};
         const paid = !!work.kakuyomuNextWork;
         const annotation = paid ? this.ref(state, work.kakuyomuNextWork).annotationMessage || '' : '';
-        return {id: work.id, title: work.title, author: work.alternateAuthorName || author.activityName || author.name || '',
+        const tags = Array.isArray(work.tagLabels)
+            ? [...new Set(work.tagLabels.filter(tag => typeof tag === 'string').map(tag => tag.trim().replace(/\s+/g, ' ')).filter(Boolean))] : [];
+        const book = {id: work.id, title: work.title, author: work.alternateAuthorName || author.activityName || author.name || '',
             cover: work.adminCoverImageUrl || work.promotionalImageUrl || '',
             description: (paid ? '【付费/试读作品】' + annotation + '；未公开章节无法读取或完整下载。\n' : '') +
                 (work.introduction || work.catchphrase || '') +
-                (Array.isArray(work.tagLabels) && work.tagLabels.length ? '\n标签：' + work.tagLabels.join('、') : ''),
+                (tags.length ? '\n标签：' + tags.join('、') : ''),
             status: (paid ? '付费/试读 · ' : '') + (work.serialStatus === 'COMPLETED' ? '已完结' : work.serialStatus === 'RUNNING' ? '连载中' : ''),
             updated: work.lastEpisodePublishedAt || '', url: this.bookUrl(work.id)};
+        if (!includeMetadata) return book;
+        const published = Date.parse(work.publishedAt);
+        // The work detail page displays its publication day in Japan time.
+        const publishedDay = Number.isFinite(published)
+            ? new Date(published + 9 * 60 * 60 * 1000).toISOString().slice(0, 10) : '';
+        return {...book, metadata: {tags, category: this.genres[work.genre] || '', published: publishedDay,
+            wordCount: Number.isSafeInteger(work.totalCharacterCount) && work.totalCharacterCount >= 0
+                ? String(work.totalCharacterCount) : ''}};
     }
     cursor(cursor, scope) {
         if (cursor == null) return 1;
@@ -98,7 +114,7 @@ class KakuyomuNovelSource extends NovelSource {
     async loadNovelInfo(id) {
         if (!this.validId(id)) throw new Error('无效カクヨム作品 ID');
         const state = this.state(await this.html(this.bookUrl(id)));
-        return this.book(state, this.work(state, id));
+        return this.book(state, this.work(state, id), true);
     }
     async loadCatalog(id, cursor) {
         if (!this.validId(id) || cursor != null) throw new Error('无效カクヨム目录请求');

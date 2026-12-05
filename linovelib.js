@@ -2,11 +2,11 @@ class LinovelibNovelSource extends NovelSource {
     name = '哔哩轻小说';
     key = 'linovelib';
     apiVersion = 1;
-    version = '1.0.5';
+    version = '1.0.6';
     chapterRevision = '2';
     minAppVersion = '1.6.3';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/linovelib.js';
-    capabilities = ['discover', 'categories', 'comments'];
+    capabilities = ['discover', 'categories', 'comments', 'bookMetadata'];
     base = 'https://www.linovelib.com';
     // The PC /wenku/ lists answer anonymous clients with a Cloudflare challenge;
     // the site's own mobile domain serves the same imprint lists openly.
@@ -299,14 +299,29 @@ class LinovelibNovelSource extends NovelSource {
         const title = meta['og:novel:book_name'];
         if (!title || !this.validId(bookId) || (meta.id && meta.id !== bookId)) return null;
         if (!id && this.sitePath(meta.url || meta['og:url']) !== '/novel/' + bookId + '.html') return null;
+        const text = selector => doc.querySelector(selector)?.text.trim() || '';
+        const legacyTags = meta['og:novel:tags'] || '';
+        const tags = [...new Set(legacyTags.split(/\s+/).filter(Boolean))];
+        const alternateTitle = text('.backupname .bkname-body').replace(/\s+/g, ' ');
+        const facts = doc.querySelectorAll('.book-info .nums > span').map(node => node.text.trim());
+        const sideWordCount = doc.querySelectorAll('.au-words > span')
+            .find(node => /^全文字[数數]/.test(node.text.trim()))?.querySelector('i')?.text;
+        const wordCount = (facts.find(value => /^字[数數][：:]/.test(value)) || sideWordCount || '')
+            .trim().replace(/^字[数數][：:]\s*|字$/g, '').trim();
+        const translator = (facts.find(value => /^[译譯]者[：:]/.test(value)) || '')
+            .replace(/^[译譯]者[：:]\s*/, '');
+        const illustrator = doc.querySelectorAll('.au-name a[href*="/illustratorarticle/"]')
+            .map(node => node.text.replace(/\s*[（(]插[画畫][）)]\s*$/, '').trim()).filter(Boolean).join(' / ');
         const parts = [meta['og:description'] || ''];
-        const alias = doc.querySelector('.backupname .bkname-body');
-        if (alias && alias.text.trim()) parts.push('别名：' + alias.text.trim());
-        if (meta['og:novel:tags']) parts.push('标签：' + meta['og:novel:tags']);
+        if (alternateTitle) parts.push('别名：' + alternateTitle);
+        if (legacyTags) parts.push('标签：' + legacyTags);
         return {id: bookId, title, author: meta['og:novel:author'] || '',
             status: meta['og:novel:status'] || '', cover: meta['og:image'] || '',
             description: parts.filter(part => part.trim()).join('\n'),
-            updated: meta.update ? meta.update.substring(0, 10) : '', url: this.bookUrl(bookId)};
+            updated: meta.update ? meta.update.substring(0, 10) : '', url: this.bookUrl(bookId),
+            metadata: {wordCount, tags, alternateTitle, translator, illustrator,
+                category: text('.book-info .book-label a.label.rg'),
+                imprint: text('.book-info .book-label a.label:not(.rg)')}};
     }
 
     // The catalog gives volume order and the number of rows expected in each

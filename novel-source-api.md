@@ -16,7 +16,7 @@ class ExampleNovelSource extends NovelSource {
 }
 ```
 
-`key` 必须符合 `[a-zA-Z_][a-zA-Z0-9_]{0,63}`，安装后不应改变。清单中的 `key/type/apiVersion/version/minAppVersion` 与脚本保持一致。当前能力为 `discover`、`categories`、`comments` 和 `commentReplies`。评论能力为协议 v1 的可选扩展，旧源无需添加；客户端仅在启用源声明 `comments` 时显示入口。版本与最低应用版本为三段数字。
+`key` 必须符合 `[a-zA-Z_][a-zA-Z0-9_]{0,63}`，安装后不应改变。清单中的 `key/type/apiVersion/version/minAppVersion` 与脚本保持一致。当前能力包括 `discover`、`categories`、`comments`、`commentReplies` 和 `bookMetadata`。客户端仅在启用源声明 `comments` 时显示评论入口。版本与最低应用版本为三段数字。
 
 `chapterRevision` 是可选的正文修订标识，类型为非空字符串，最长 64 个字符。正文解析规则与已保存数据不兼容时才更换此值。支持该标识的客户端在明确下载时从章首读取新修订，完整取得后再替换旧正文。已保存的完整章节可以继续离线阅读。源遇到失效的章内游标时可抛出包含 `NOVEL_CURSOR_EXPIRED` 的错误，触发客户端重新获取本章。
 
@@ -33,6 +33,18 @@ class ExampleNovelSource extends NovelSource {
 ### 2.2 loadNovelInfo(novelId)
 
 返回书籍对象，`id` 应与请求一致。ID 使用站点稳定标识，不用标题或临时 URL。简介只保留作品信息，不混入网站下载、广告及控制按钮。
+
+支持资料的源在脚本和清单声明 `bookMetadata`，在 `loadNovelInfo` 返回可选的 `metadata` 对象。源应复用详情响应中的公开数据。这本书缺少可用的资料时返回 `metadata: {}`，列表可省略该对象，完整详情直接用作搜索结果时可随结果返回。旧脚本可省略该对象。
+
+| 字段 | 值 |
+| --- | --- |
+| `wordCount` | 源站的全文字数字符串，示例 `"20.9 万"` 或 `"4244"`，客户端加「字」 |
+| `category` / `tags` | 原站分类字符串和标签字符串列表 |
+| `alternateTitle` / `imprint` | 原站所列的别名和文库 |
+| `translator` / `illustrator` | 原站所列的译者和插画署名 |
+| `published` | 原站首次发表日期，使用源站当地日历日期的 `YYYY-MM-DD` 格式 |
+
+单个文本值最多 160 字符，标签最多显示 32 个。来源只给近似字数时保留它的精度。旧源码已在简介末尾提供别名或标签时可保留原有附注，客户端会隐藏与结构化资料一致的附注。
 
 ### 2.3 loadCatalog(novelId, cursor)
 

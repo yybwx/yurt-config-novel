@@ -1,9 +1,9 @@
 class CopyNovelSource extends NovelSource {
     name = '拷贝轻小说';
     key = 'copy_novel';
-    version = '1.1.0';
+    version = '1.1.1';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/copy_novel.js';
-    capabilities = ['discover', 'categories', 'comments', 'commentReplies'];
+    capabilities = ['discover', 'categories', 'comments', 'commentReplies', 'bookMetadata'];
     base = 'https://api.copy2000.online';
     _content = null;
     _requests = new Map();
@@ -81,7 +81,9 @@ class CopyNovelSource extends NovelSource {
         this.accessible(result);
         if (!result.book || result.book.path_word !== id) throw new Error('小说详情身份不匹配');
         this.rememberCommentBook(id, result.book.uuid);
-        return this.book(result.book);
+        const tags = Array.isArray(result.book.theme)
+            ? result.book.theme.map(value => value?.name).filter(name => typeof name === 'string' && name.trim()) : [];
+        return {...this.book(result.book), metadata: {tags}};
     }
 
     // Comments use the site's book UUID; never replace path_word in saved book IDs.

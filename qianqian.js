@@ -1,9 +1,9 @@
 class QianqianNovelSource extends NovelSource {
     name = '千千小说网';
     key = 'qianqian';
-    version = '1.0.0';
+    version = '1.0.1';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/qianqian.js';
-    capabilities = ['discover', 'categories'];
+    capabilities = ['discover', 'categories', 'bookMetadata'];
     base = 'https://www.77xsw.cc';
     categoriesById = {'1': '玄幻小说', '2': '修真小说', '3': '都市小说', '4': '历史小说',
         '5': '网游小说', '6': '科幻小说', '7': '恐怖小说', '8': '其他小说'};
@@ -71,6 +71,7 @@ class QianqianNovelSource extends NovelSource {
             const intro = (doc.querySelector('#intro') || {text: ''}).text;
             const image = doc.querySelector('#fmimg img');
             const cover = image ? this.absolute(image.attributes['data-original'] || image.attributes.src) : '';
+            const category = doc.querySelector('meta[property="og:novel:category"]')?.attributes.content || '';
             return {id, title,
                 author: pick(/作\s*者[：:]\s*([^\n]{1,30}?)(?:\s*字数[：:]|\s*状态[：:]|\n|$)/),
                 status: pick(/状态[：:]\s*(连载中|已完结|完结|全本)/) ||
@@ -78,7 +79,8 @@ class QianqianNovelSource extends NovelSource {
                 updated: pick(/最后更新[：:]\s*([0-9\-: ]{8,20})/),
                 cover,
                 description: this.cleanDescription(intro),
-                url: this.bookUrl(id)};
+                url: this.bookUrl(id),
+                metadata: {category, wordCount: pick(/字\s*[数數][：:]\s*([\d,]+(?:\.\d+)?(?:\s*[万萬亿億])?)/)}};
         } finally { doc.dispose(); }
     }
 
