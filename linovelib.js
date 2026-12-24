@@ -2,7 +2,7 @@ class LinovelibNovelSource extends NovelSource {
     name = '哔哩轻小说';
     key = 'linovelib';
     apiVersion = 1;
-    version = '1.0.6';
+    version = '1.0.7';
     chapterRevision = '2';
     minAppVersion = '1.6.3';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/linovelib.js';
@@ -481,8 +481,16 @@ class LinovelibNovelSource extends NovelSource {
 
     readerVersion(doc, url) {
         let version;
-        for (const script of doc.querySelectorAll('script[src]')) {
-            const src = script.attributes.src || '';
+        const scripts = doc.querySelectorAll('script[src]').map(script => script.attributes.src || '');
+        for (const [i, src] of scripts.entries()) {
+            // The new template names the reader independently of its embedded
+            // version. Only accept a local JS filename in the reader slot.
+            if (scripts[i - 1] === '/scripts/json2.js' && scripts[i + 1] === '/scripts/GB_BIG5.js' &&
+                !src.includes('chapterlog.js')) {
+                if (version || !/^\/scripts\/[a-zA-Z0-9_-]{1,64}\.js$/.test(src)) throw this.readerError(url);
+                version = src;
+                continue;
+            }
             if (!/(?:^|\/)scripts\/chapterlog\.js(?=[?#]|$)/.test(src)) continue;
             const reference = src.match(/^(?:(?:https?:)?\/\/www\.linovelib\.com)?\/scripts\/chapterlog\.js\?([^#]+)$/);
             const values = reference ? reference[1].split('&').filter(part => part.startsWith('v=')) : [];
@@ -498,15 +506,17 @@ class LinovelibNovelSource extends NovelSource {
     async readerRule(version, url, retry) {
         // Keep the first audited version available for pages served from old caches.
         if (version === 'ab-4f0c72ac850f7efe436249ae') return [689, 149];
-        if (this._readerRules.has(version)) return this._readerRules.get(version);
+        const unversioned = version.startsWith('/');
+        const cached = this._readerRules.get(version);
+        if (cached && cached.expires > Date.now()) return cached.rule;
         let request = this._readerRequests.get(version);
         if (!request) {
-            const path = this.base + '/scripts/chapterlog.js?v=' + version;
+            const path = this.base + (unversioned ? version : '/scripts/chapterlog.js?v=' + version);
             request = this.fetch('GET', path, null, url, {retry}).then(script => {
                 try {
-                    const rule = LinovelibReaderRule.parse(script, version);
+                    const rule = LinovelibReaderRule.parse(script, unversioned ? null : version);
                     if (this._readerRules.size >= 32) this._readerRules.delete(this._readerRules.keys().next().value);
-                    this._readerRules.set(version, rule);
+                    this._readerRules.set(version, {rule, expires: unversioned ? Date.now() + 300000 : Infinity});
                     return rule;
                 } catch (_) {
                     throw this.readerError(url);
@@ -990,7 +1000,7 @@ class LinovelibReaderRule {
         }
         const envelope = source.slice(start + begin.length, stop).match(
             /^\s*\/\* chapterlog: ([A-Za-z0-9][A-Za-z0-9._-]{0,63}) \*\/\s*;\(function\(\)\{([\s\S]*)\}\)\(\);\s*$/);
-        if (!envelope || envelope[1] !== version) throw new Error('reader version mismatch');
+        if (!envelope || (version !== null && envelope[1] !== version)) throw new Error('reader version mismatch');
         const block = envelope[2], n = this.identifier, w = this.wrapper;
         const decoder = block.match(new RegExp(String.raw`function (?<name>${w})\((?<a>${n}),(?<b>${n})\)\{` +
             String.raw`var ${n}=(?<table>${w})\(\);return \k<name>=function\((?<index>${n}),${n}\)\{` +

@@ -1,7 +1,7 @@
 class QianqianNovelSource extends NovelSource {
     name = '千千小说网';
     key = 'qianqian';
-    version = '1.0.1';
+    version = '1.0.2';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/qianqian.js';
     capabilities = ['discover', 'categories', 'bookMetadata'];
     base = 'https://www.77xsw.cc';
@@ -90,15 +90,20 @@ class QianqianNovelSource extends NovelSource {
         return this.base + '/' + value.replace(/^\//, '');
     }
 
-    // Chapter anchors wrap a <dd> inside the <a> element; the book page also
-    // leads with a descending latest-chapter preview, so keep-last dedupe
-    // leaves the site's own ascending order.
+    // On the book page the latest preview precedes the full catalog
+    // heading. Only the latter belongs in Yurt's append-only chapter order.
     parseChapters(markup, id) {
         const doc = new HtmlDocument(markup), chapters = new Map();
         try {
-            for (const link of doc.querySelectorAll('a')) {
-                const match = (link.attributes.href || '').match(
-                    new RegExp('(?:https?://www\\.77xsw\\.cc)?/article/' + id + '/(\\d{1,10})\\.html'));
+            const list = doc.querySelector('#list dl');
+            const rows = list ? list.children : [];
+            const heading = rows.findIndex(row => (row.localName === 'dt' || row.querySelector('dt')) &&
+                row.text.includes('全部章节目录'));
+            const links = heading < 0 ? doc.querySelectorAll('a') : rows.slice(heading + 1);
+            const path = new RegExp('^(?:https?://www\\.77xsw\\.cc)?/article/' + id + '/(\\d{1,10})\\.html$');
+            for (const link of links) {
+                if (link.localName !== 'a') continue;
+                const match = (link.attributes.href || '').match(path);
                 const title = link.text.trim();
                 if (!match || !title || title === '开始阅读' || title === '...') continue;
                 chapters.set(match[1], title);

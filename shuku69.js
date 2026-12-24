@@ -1,7 +1,7 @@
 class Shuku69NovelSource extends NovelSource {
     name = '69书楼';
     key = 'shuku69';
-    version = '1.0.1';
+    version = '1.0.2';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/shuku69.js';
     capabilities = ['discover', 'categories', 'bookMetadata'];
     base = 'https://www.69shuba.cc';
@@ -90,17 +90,30 @@ class Shuku69NovelSource extends NovelSource {
         } finally { doc.dispose(); }
     }
 
-    // Chapter IDs grow with reading order, so the union of the book page and its
-    // mulu pages sorts into the site's own ascending order after dedupe.
-    parseChapters(markup, id) {
+    // The book page has separate latest and catalog lists. Continuation
+    // pages mix descending previews and repeated opening chapters into one list.
+    // Yurt appends pages in insertion order, so keep previews out of early pages.
+    parseChapters(markup, id, hasNext) {
         const doc = new HtmlDocument(markup), chapters = new Map();
         try {
-            for (const link of doc.querySelectorAll('a')) {
-                const match = (link.attributes.href || '').match(
-                    new RegExp('(?:https?://www\\.69shuba\\.cc)?/book/' + id + '/([0-9]{1,12})\\.html'));
+            const lists = doc.querySelectorAll('ul.section-list');
+            const list = lists[lists.length - 1];
+            const links = (list || doc).querySelectorAll('a');
+            const path = new RegExp('^(?:https?://www\\.69shuba\\.cc)?/book/' + id + '/([0-9]{1,12})\\.html$');
+            const rows = [];
+            for (const link of links) {
+                const match = (link.attributes.href || '').match(path);
                 const title = link.text.trim();
                 if (!match || !title || title === '开始阅读' || title === '...') continue;
-                if (!chapters.has(match[1])) chapters.set(match[1], title);
+                rows.push([match[1], title]);
+            }
+            let start = 0;
+            if (hasNext && list?.classNames.includes('ycxsid')) {
+                while (start + 1 < rows.length && Number(rows[start][0]) > Number(rows[start + 1][0])) start++;
+            }
+            for (let i = start; i < rows.length; i++) {
+                const [cid, title] = rows[i];
+                if (!chapters.has(cid)) chapters.set(cid, title);
             }
         } finally { doc.dispose(); }
         return [...chapters.entries()]
@@ -136,9 +149,9 @@ class Shuku69NovelSource extends NovelSource {
             current = Number(match[3]);
         }
         const markup = await this.html(url);
-        const chapters = this.parseChapters(markup, id);
-        if (!chapters.length) throw new Error('目录未返回章节，不能标为完整');
         const nextCursor = this.nextCatalogUrl(markup, id, current);
+        const chapters = this.parseChapters(markup, id, !!nextCursor);
+        if (!chapters.length) throw new Error('目录未返回章节，不能标为完整');
         return {chapters, nextCursor, complete: !nextCursor};
     }
 
@@ -166,15 +179,38 @@ class Shuku69NovelSource extends NovelSource {
             page = Number(cursor);
             if (!Number.isSafeInteger(page) || page < 1 || page > 10000) throw new Error('无效正文续页');
         }
+        const first = await this.chapterPage(id, cid, page);
+        let {blocks, nextCursor} = first;
+        // Some plain chapters repeat the entire body on a second URL. Compare
+        // adjacent pages before emitting blocks; an empty final page is invalid.
+        if (first.plain && nextCursor) {
+            const second = await this.chapterPage(id, cid, Number(nextCursor));
+            if (blocks.length !== second.blocks.length ||
+                blocks.some((block, i) => block.text !== second.blocks[i].text)) {
+                blocks.push(...second.blocks);
+            }
+            nextCursor = second.nextCursor;
+        }
+        return {schemaVersion: 1, blocks, nextCursor, complete: !nextCursor,
+            hasMissingContent: false, notice: ''};
+    }
+
+    async chapterPage(id, cid, page) {
         const url = this.base + '/book/' + id + '/' + cid + (page ? '_' + page : '') + '.html';
         const markup = await this.html(url);
         const paragraphs = this.decodeParagraphs(markup);
-        if (!paragraphs.length) throw new Error('章节没有可读正文');
-        const blocks = paragraphs.map((text, index) => ({
-            id: cid + ':' + page + ':' + index, type: 'text', text}));
+        const plain = !paragraphs.length;
         const doc = new HtmlDocument(markup);
         let nextCursor = null;
         try {
+            if (plain && !markup.includes('qsbs.bb')) {
+                for (const p of doc.querySelectorAll('.word_read > p')) {
+                    const text = p.text.replace(/\s+/g, ' ').trim();
+                    if (/^(?:请勿开启浏览器阅读模式|相邻推荐[：:])/.test(text)) break;
+                    if (text) paragraphs.push(text);
+                }
+            }
+            if (!paragraphs.length) throw new Error('章节没有可读正文');
             for (const link of doc.querySelectorAll('a')) {
                 if (link.text.trim() !== '下一章') continue;
                 const match = (link.attributes.href || '').match(
@@ -184,8 +220,9 @@ class Shuku69NovelSource extends NovelSource {
                 }
             }
         } finally { doc.dispose(); }
-        return {schemaVersion: 1, blocks, nextCursor, complete: !nextCursor,
-            hasMissingContent: false, notice: ''};
+        const blocks = paragraphs.map((text, index) => ({
+            id: cid + ':' + page + ':' + index, type: 'text', text}));
+        return {blocks, nextCursor, plain};
     }
 
     // Home feeds are separated by their own section headings.

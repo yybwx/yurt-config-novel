@@ -1,7 +1,7 @@
 class CopyNovelSource extends NovelSource {
     name = '拷贝轻小说';
     key = 'copy_novel';
-    version = '1.1.1';
+    version = '1.1.2';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/copy_novel.js';
     capabilities = ['discover', 'categories', 'comments', 'commentReplies', 'bookMetadata'];
     base = 'https://api.copy2000.online';
@@ -20,12 +20,31 @@ class CopyNovelSource extends NovelSource {
         return '/api/v3/book/' + encodeURIComponent(id);
     }
 
+    // Retry only transient connection failures. HTTP responses, verification,
+    // cancellation and data errors must reach the caller unchanged.
+    async getBytes(url, headers) {
+        const deadline = Date.now() + 12000;
+        const waits = [700, 1500, 3000];
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await Network.fetchBytes('GET', url, headers, null);
+            } catch (error) {
+                const message = error?.message || String(error);
+                const wait = waits[attempt];
+                if (wait == null || Date.now() + wait > deadline ||
+                    !/RhttpConnectionException|Connection ?(?:reset|closed|aborted|terminated during handshake)|DioException \[connection error\]/i.test(message) ||
+                    /cancel|certificate|浏览器验证/i.test(message)) throw error;
+                await new Promise(resolve => setTimeout(resolve, wait));
+            }
+        }
+    }
+
     // Treat API error codes like HTTP errors so the client can pause on access limits.
     async api(path, query = {}) {
         const params = Object.assign({platform: 3}, query);
         const url = this.base + path + '?' + Object.entries(params)
             .map(([key, value]) => encodeURIComponent(key) + '=' + encodeURIComponent(value)).join('&');
-        const response = await Network.fetchBytes('GET', url, this.apiHeaders(), null);
+        const response = await this.getBytes(url, this.apiHeaders());
         if (response.status !== 200) throw new Error('HTTP ' + response.status + '：拷贝小说请求失败');
         const data = JSON.parse(Convert.decodeUtf8(response.body));
         if (data.code !== 200) throw new Error('HTTP ' + data.code + '：拷贝小说接口拒绝请求');
@@ -180,8 +199,7 @@ class CopyNovelSource extends NovelSource {
 
     // Preserve original line indices and encoding, including empty lines and a BOM.
     async text(volume) {
-        const response = await Network.fetchBytes('GET', this.resource(volume.txt_addr),
-            {Accept: '*/*'}, null);
+        const response = await this.getBytes(this.resource(volume.txt_addr), {Accept: '*/*'});
         if (response.status !== 200) throw new Error('HTTP ' + response.status + '：卷正文获取失败');
         if (!response.body || response.body.byteLength > 4 * 1024 * 1024) throw new Error('卷正文过大，暂不支持读取');
         const encoding = String(volume.txt_encoding || '').trim().toLowerCase().replace(/[-_]/g, '');

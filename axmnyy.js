@@ -1,7 +1,7 @@
 class AxmnyyNovelSource extends NovelSource {
     name = '同人小说网';
     key = 'axmnyy';
-    version = '1.0.1';
+    version = '1.0.2';
     url = 'https://raw.githubusercontent.com/yybwx/yurt-config-novel/main/axmnyy.js';
     capabilities = ['discover', 'categories', 'bookMetadata'];
     base = 'https://www.axmnyy.com';
@@ -211,7 +211,7 @@ class AxmnyyNovelSource extends NovelSource {
     }
 
     homeSection(markup, heading) {
-        const start = markup.search(new RegExp('<div class="panel-heading[^>]*>\\s*(?:<span[^>]*>[^<]*</span>\\s*)?' + heading + '\\s*(?:<span[^>]*>[^<]*</span>)?\\s*</div>'));
+        const start = markup.search(new RegExp('<div class="panel-heading[^>]*>\\s*(?:<span[^>]*>[^<]*</span>\\s*)?' + heading + '\\s*(?:<span[^>]*>[^<]*</span>|<a\\b[^>]*>[^<]*</a>)?\\s*</div>'));
         if (start < 0) return '';
         const rest = markup.substring(start);
         // Skip past this heading div so the search finds the NEXT boundary.
